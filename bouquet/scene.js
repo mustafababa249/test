@@ -313,7 +313,7 @@ function drawPanel(t) {
       if (left <= 0) break;
       const piece = txt.slice(0, left);
       left -= piece.length;
-      if (col) { ctx.fillStyle = col; ctx.fillText(piece, x, y); }
+      if (col) { ctx.fillStyle = col; const draw = B.HAS_AR.test(piece) ? '\u200E' + piece : piece; ctx.fillText(draw, x, y); }
       x += ctx.measureText(piece).width;
     }
     if (i === cur && t < T.code[1]) {
@@ -428,7 +428,8 @@ function drawCard(t) {
   if ((CFG.from || '').trim()) {
     ctx.font = '600 18px Cairo, sans-serif';
     ctx.fillStyle = '#9c8779';
-    ctx.fillText('من ' + CFG.from.trim(), W / 2, y1 - 52);
+    const who = CFG.from.trim();
+    ctx.fillText(/^من\s/.test(who) ? who : 'من ' + who, W / 2, y1 - 52);
   }
   ctx.direction = 'ltr';
   ctx.restore();
@@ -466,6 +467,7 @@ function loop(now) {
   if (t >= DUR) {
     running = false;
     if (onEndCb) { const cb = onEndCb; onEndCb = null; cb(); }
+    setTimeout(() => { if (!running) render(16.9); }, 600);
     return;
   }
   rafId = requestAnimationFrame(loop);
