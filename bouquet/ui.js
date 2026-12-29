@@ -116,6 +116,7 @@ $('dl').addEventListener('click', async () => {
   try {
     const r = await recordVideo();
     window.__lastRecording = { size: r.size, type: r.type, chunks: r.chunks };
+    window.__lastBlob = r.blob;
     if (!r.size) { toast('التسجيل طلع فاضي، جرّب تاني.'); }
     else {
       const fname = saveBlob(r.blob, r.type, S.CFG.name);
@@ -159,6 +160,20 @@ try {
 })();
 
 /* test hooks */
+window.__checkRecording = () => new Promise((res) => {
+  const b = window.__lastBlob;
+  if (!b) { res({ ok: false, why: 'no blob' }); return; }
+  const v = document.createElement('video');
+  v.preload = 'metadata';
+  v.muted = true;
+  const url = URL.createObjectURL(b);
+  const done = (o) => { URL.revokeObjectURL(url); res(Object.assign({ size: b.size, type: b.type }, o)); };
+  v.onloadedmetadata = () => done({ ok: true, duration: v.duration, w: v.videoWidth, h: v.videoHeight });
+  v.onerror = () => done({ ok: false, why: 'decode error' });
+  setTimeout(() => done({ ok: false, why: 'timeout' }), 8000);
+  v.src = url;
+});
+
 window.__app = {
   start,
   record: recordVideo,
