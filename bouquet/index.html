@@ -4,52 +4,126 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2a1f2e">
-<title>بوكيه رقمي — اكتب اسم ورسالة</title>
-<meta name="description" content="بوكيه ورد رقمي بيتجمّع قدامك، وبيتكتب عليه الاسم والرسالة. من غير أي تسجيل.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800;900&family=Amiri:ital,wght@0,400;0,700;1,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=2">
+<title>بوكيه رقمي — بوكيه ورد بيتعمل باسم اللي بتحبه</title>
+<meta name="description" content="اكتب اسم ورسالة، والبوكيه بيتجمّع قدامك وردة وردة، والكارت بيفتح باسم اللي بتحبه. تنزّله فيديو وتبعتهوله.">
+<link rel="stylesheet" href="shared.css?v=3">
+<style>
+.hero{padding:26px 0 10px}
+.hero-in{display:grid;grid-template-columns:1.1fr .9fr;gap:20px;align-items:center}
+.hero h1{font-size:34px;line-height:1.35}
+.hero h1 em{font-style:normal;color:var(--gold2)}
+.hero .lede{margin:10px 0 18px;max-width:34ch}
+.cta{display:flex;gap:9px;flex-wrap:wrap}
+.phone{
+  justify-self:center;width:min(260px,64vw);aspect-ratio:9/16;border-radius:26px;overflow:hidden;
+  box-shadow:0 26px 60px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.09);background:#241a28;
+  position:relative
+}
+.phone canvas{display:block;width:100%;height:100%}
+.badge{
+  position:absolute;bottom:10px;left:50%;transform:translateX(-50%);
+  font-size:10px;background:rgba(20,12,22,.7);border:1px solid var(--line);
+  padding:5px 10px;border-radius:99px;color:#e8d9e0;backdrop-filter:blur(6px);white-space:nowrap
+}
+.cta-band{
+  margin-top:10px;padding:24px;border-radius:20px;text-align:center;
+  background:linear-gradient(135deg,rgba(216,180,90,.18),rgba(255,255,255,.04));
+  border:1px solid rgba(216,180,90,.3)
+}
+.cta-band h2{margin-bottom:6px}
+.cta-band p{color:var(--muted);font-size:13px;margin-bottom:14px}
+@media (max-width:720px){
+  .hero-in{grid-template-columns:1fr}
+  .hero h1{font-size:27px}
+  .phone{width:min(230px,58vw);order:-1;margin-bottom:6px}
+}
+</style>
 </head>
 <body>
-<div id="setup" class="screen">
-  <div class="sheet">
-    <div class="kicker">bouquet.py</div>
-    <h1>بوكيه رقمي</h1>
-    <p class="lede">اكتب اسم ورسالة، والبوكيه بيتجمّع قدامك وردة وردة، والكارت بيفتح باسمك في الآخر.</p>
-    <form id="form" autocomplete="off">
-      <label class="field">
-        <span>الاسم اللي على البوكيه</span>
-        <input id="name" maxlength="22" placeholder="مصطفى" required>
-      </label>
-      <label class="field">
-        <span>الرسالة</span>
-        <textarea id="msg" maxlength="200" rows="3" placeholder="كل الورد اللي في الدنيا ما يوصف مقدارك"></textarea>
-      </label>
-      <label class="field">
-        <span>من (اختياري)</span>
-        <input id="from" maxlength="18" placeholder="من القلب">
-      </label>
-      <button type="submit" class="primary" id="go">شوف البوكيه</button>
-    </form>
-    <p class="tiny">كل حاجة بتحصل على جهازك، مفيش أي بيانات بتتبعت لأي مكان.</p>
-  </div>
-</div>
 
-<div id="stage" class="screen hidden">
-  <div class="frame">
-    <canvas id="scene" width="720" height="1280" aria-label="بوكيه ورد متحرك"></canvas>
+<nav class="nav"><div class="nav-in">
+  <a class="brand" href="index.html"><span class="brand-mark">&#10047;</span> بوكيه رقمي</a>
+  <div class="nav-links">
+    <a href="index.html" class="on">الرئيسية</a>
+    <a href="create.html">اعمل بوكيه</a>
+    <a href="gallery.html">أمثلة</a>
+    <a href="about.html">إزاي بيشتغل</a>
   </div>
-  <div class="bar">
-    <button id="again" class="ghost">إعادة</button>
-    <button id="dl" class="primary">تنزيل الفيديو</button>
-    <button id="edit" class="ghost">تعديل</button>
-  </div>
-  <div id="toast" class="toast"></div>
-</div>
+</div></nav>
 
-<script src="app.js?v=2"></script>
-<script src="scene.js?v=2"></script>
-<script src="ui.js?v=2"></script>
+<main class="wrap">
+  <section class="hero">
+    <div class="hero-in">
+      <div>
+        <div class="kicker">bouquet.py</div>
+        <h1>بوكيه ورد <em>بيتعمل</em> باسم اللي بتحبه</h1>
+        <p class="lede">تكتب الاسم والرسالة، والبوكيه بيتجمّع قدامك وردة وردة، والكارت بيفتح في الآخر. تنزّله فيديو وتبعتهوله في أي وقت.</p>
+        <div class="cta">
+          <a class="btn btn-gold" href="create.html">اعمل بوكيه دلوقتي</a>
+          <a class="btn btn-ghost" href="gallery.html">شوف أمثلة</a>
+        </div>
+      </div>
+      <div class="phone">
+        <canvas id="scene" width="1080" height="1920" aria-label="بوكيه ورد متحرك"></canvas>
+        <span class="badge">بوكيه بيتجمّع دلوقتي</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2>بيشتغل إزاي</h2></div>
+    <div class="grid g3">
+      <div class="card step"><span class="step-n">١</span><div><h3>اكتب الاسم والرسالة</h3><p>اسم اللي هتوصله الباقة، والكلام اللي نفسه تقوله، واسمك لو حبيت.</p></div></div>
+      <div class="card step"><span class="step-n">٢</span><div><h3>البوكيه بيتجمّع</h3><p>ورد وردة وردة، فراشة بتقف عليه، وشريط دهبي وكارت صغير باسمه.</p></div></div>
+      <div class="card step"><span class="step-n">٣</span><div><h3>نزّل الفيديو وابعته</h3><p>بضغطة واحدة بيتسجّل فيديو عمودي جاهز للواتساب أو الاستوري.</p></div></div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2>أمثلة</h2><a class="more" href="gallery.html">كل الأمثلة ←</a></div>
+    <div class="grid g3">
+      <a class="card bq-card" href="create.html?to=%D9%81%D8%A7%D8%B7%D9%85%D8%A9&msg=%D9%83%D9%84%20%D8%A7%D9%84%D9%88%D8%B1%D8%AF%20%D8%A7%D9%84%D9%84%D9%8A%20%D9%81%D9%8A%20%D8%A7%D9%84%D8%AF%D9%86%D9%8A%D8%A7%20%D9%85%D8%A7%20%D9%8A%D9%88%D8%B5%D9%81%20%D9%85%D9%82%D8%AF%D8%A7%D8%B1%D9%83&from=%D9%85%D8%AD%D9%85%D8%AF">
+        <div class="bq-thumb"><span style="font-size:44px">&#127801;</span></div>
+        <div class="bq-meta"><div class="bq-to">إلى فاطمة</div><div class="bq-msg">كل الورد اللي في الدنيا ما يوصف مقدارك</div><div class="bq-from">من محمد</div></div>
+      </a>
+      <a class="card bq-card" href="create.html?to=%D9%85%D8%B1%D9%8A%D9%85&msg=%D8%B4%D9%83%D8%B1%D8%A7%20%D9%84%D9%8A%D9%83%D9%8A%20%D8%B9%D9%84%D9%89%20%D9%83%D9%84%20%D9%8A%D9%88%D9%85&from=%D8%A3%D8%AE%D9%88%D9%83">
+        <div class="bq-thumb"><span style="font-size:44px">&#128144;</span></div>
+        <div class="bq-meta"><div class="bq-to">إلى مريم</div><div class="bq-msg">شكرًا ليكي على كل يوم</div><div class="bq-from">من أخوك</div></div>
+      </a>
+      <a class="card bq-card" href="create.html?to=%D8%A3%D9%85%D9%8A&msg=%D9%8A%D8%A7%20%D8%A3%D8%BA%D9%84%D9%89%20%D9%86%D8%A7%D8%B3%20%D8%B9%D9%84%D9%8A%D8%A7&from=%D8%A7%D8%A8%D9%86%D9%83">
+        <div class="bq-thumb"><span style="font-size:44px">&#127873;</span></div>
+        <div class="bq-meta"><div class="bq-to">إلى أمي</div><div class="bq-msg">يا أغلى ناس عليا</div><div class="bq-from">من ابنك</div></div>
+      </a>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="cta-band">
+      <h2>جاهز تعمل بوكيه لحد بتحبه؟</h2>
+      <p>دقيقة واحدة، من غير تسجيل ولا بيانات.</p>
+      <a class="btn btn-gold" href="create.html">يلا نبدأ</a>
+    </div>
+  </section>
+</main>
+
+<footer class="foot"><div class="wrap foot-in">
+  <span>بوكيه رقمي — كل حاجة بتتعمل على جهازك، مفيش بيانات بتتبعت.</span>
+  <span class="foot-links">
+    <a href="index.html">الرئيسية</a><a href="create.html">اعمل بوكيه</a>
+    <a href="gallery.html">أمثلة</a><a href="about.html">إزاي بيشتغل</a>
+  </span>
+</div></footer>
+
+<script src="app.js?v=3"></script>
+<script src="scene.js?v=3"></script>
+<script>
+(async () => {
+  const S = window.SCENE;
+  S.init({ name: 'فاطمة', msg: 'كل الورد اللي في الدنيا ما يوصف مقدارك', from: 'من محمد' });
+  S.renderAt(7);
+  const loop = () => S.play(() => setTimeout(() => { S.init({ name: 'فاطمة', msg: 'كل الورد اللي في الدنيا ما يوصف مقدارك', from: 'من محمد' }); loop(); }, 900));
+  loop();
+})();
+</script>
 </body>
 </html>

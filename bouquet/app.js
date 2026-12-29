@@ -364,8 +364,8 @@ function buildBouquet(name) {
   tg.fill(); tg.stroke();
   tg.fillStyle = '#e2cba4'; tg.beginPath(); tg.arc(tagW / 2, 9, 4.5, 0, 7); tg.fill();
   tg.textAlign = 'center'; tg.textBaseline = 'middle';
-  const fsz = fitFont(tg, name, 700, 'Cairo, sans-serif', tagW - 26, 21, 11);
-  tg.font = `700 ${fsz}px Cairo, sans-serif`;
+  const fsz = fitFont(tg, name, 700, "'SF Arabic','Geeza Pro','Noto Kufi Arabic',Tahoma,sans-serif", tagW - 26, 21, 11);
+  tg.font = `700 ${fsz}px 'SF Arabic','Geeza Pro','Noto Kufi Arabic',Tahoma,sans-serif`;
   tg.fillStyle = '#7d3f22';
   tg.fillText(name, tagW / 2, tagH / 2 + 6, tagW - 18);
   g.save();

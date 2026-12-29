@@ -270,7 +270,7 @@ function drawPanel(t) {
   ['#ff5f57', '#febc2e', '#28c840'].forEach((c, i) => {
     ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x0 + 28 + i * 21, y0 + 25, 5.4, 0, 7); ctx.fill();
   });
-  ctx.font = '500 13px "JetBrains Mono", ui-monospace, monospace';
+  ctx.font = "500 13px ui-monospace,'SF Mono',Menlo,Consolas,monospace";
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = 'rgba(196,180,206,.5)';
   ctx.fillText('bouquet.py', (x0 + x1) / 2, y0 + 25);
@@ -290,7 +290,7 @@ function drawPanel(t) {
   const target = clamp(cur - (maxLines - 3), 0, Math.max(0, lens.length - maxLines));
   panelScroll += (target - panelScroll) * 0.18;
 
-  ctx.font = '500 15px "JetBrains Mono", ui-monospace, monospace';
+  ctx.font = "500 15px ui-monospace,'SF Mono',Menlo,Consolas,monospace";
   ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
   for (let k = 0; k < maxLines + 1; k++) {
     const i = Math.floor(panelScroll) + k;
@@ -335,7 +335,7 @@ function buildCard() {
   const g = makeCanvas(10, 10).getContext('2d');
   let size = 34, lines = [];
   for (; size >= 19; size--) {
-    g.font = `400 ${size}px Amiri, serif`;
+    g.font = `400 ${size}px 'Noto Naskh Arabic','SF Arabic','Geeza Pro',Georgia,serif`;
     lines = wrapText(g, text, maxW);
     if (lines.length <= 7) break;
   }
@@ -384,7 +384,7 @@ function drawCard(t) {
 
   // header
   ctx.fillStyle = '#b3202f';
-  ctx.font = '800 33px Cairo, sans-serif';
+  ctx.font = "800 33px 'SF Arabic','Geeza Pro','Noto Kufi Arabic',Tahoma,sans-serif";
   ctx.fillText('إلى ' + (CFG.name || ''), W / 2, y0 + 74);
 
   // gold rule
@@ -403,7 +403,7 @@ function drawCard(t) {
   const startY = y0 + 168;
   const totalH = cardLines.length * lh;
   const oy = Math.max(0, (300 - totalH) / 2);
-  ctx.font = `400 ${cardFont}px Amiri, serif`;
+  ctx.font = `400 ${cardFont}px 'Noto Naskh Arabic','SF Arabic','Geeza Pro',Georgia,serif`;
   ctx.fillStyle = '#3b2b2b';
   cardLines.forEach((line, i) => {
     const lt = T.poem[0] + i * 0.36;
@@ -418,7 +418,7 @@ function drawCard(t) {
   const ca = smooth(T.closing[0], T.closing[1], t);
   if (ca > 0.01) {
     ctx.globalAlpha = p * ca;
-    ctx.font = '700 21px Cairo, sans-serif';
+    ctx.font = "700 21px 'SF Arabic','Geeza Pro','Noto Kufi Arabic',Tahoma,sans-serif";
     ctx.fillStyle = '#b3202f';
     ctx.fillText('والدنيا كلها تفداك', W / 2, y1 - 104);
   }
@@ -426,7 +426,7 @@ function drawCard(t) {
 
   // footer
   if ((CFG.from || '').trim()) {
-    ctx.font = '600 18px Cairo, sans-serif';
+    ctx.font = "600 18px 'SF Arabic','Geeza Pro','Noto Kufi Arabic',Tahoma,sans-serif";
     ctx.fillStyle = '#9c8779';
     const who = CFG.from.trim();
     ctx.fillText(/^من\s/.test(who) ? who : 'من ' + who, W / 2, y1 - 52);

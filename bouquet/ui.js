@@ -16,8 +16,8 @@ function toast(msg, ms = 2600) {
 async function loadFonts() {
   if (!document.fonts) return;
   const jobs = [
-    '800 33px Cairo', '600 18px Cairo', '700 21px Cairo', '700 21px Cairo',
-    '400 34px Amiri', '400 24px Amiri', '500 15px "JetBrains Mono"',
+    '800 33px system-ui', '600 18px system-ui', '700 21px system-ui', '700 21px system-ui',
+    '400 34px serif', '400 24px serif', '500 15px monospace',
   ];
   try { await Promise.all(jobs.map(f => document.fonts.load(f, 'إلى مصطفى abc'))); } catch (e) {}
   try { await document.fonts.ready; } catch (e) {}
@@ -131,10 +131,18 @@ $('dl').addEventListener('click', async () => {
   }
 });
 
+/* prefill from ?to=&msg=&from= (gallery links) */
+(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.has('to')) $('name').value = q.get('to') || '';
+  if (q.has('msg')) $('msg').value = q.get('msg') || '';
+  if (q.has('from')) $('from').value = q.get('from') || '';
+})();
+
 /* restore last inputs */
 try {
   const saved = JSON.parse(localStorage.getItem('bq.cfg') || 'null');
-  if (saved) {
+  if (saved && !new URLSearchParams(location.search).has('to')) {
     $('name').value = saved.name || '';
     $('msg').value = saved.msg || '';
     $('from').value = saved.from || '';

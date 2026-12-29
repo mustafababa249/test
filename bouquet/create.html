@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2a1f2e">
+<title>اعمل بوكيه | بوكيه رقمي</title>
+<meta name="description" content="بوكيه ورد رقمي بيتجمّع قدامك، وبيتكتب عليه الاسم والرسالة. من غير أي تسجيل.">
+<link rel="stylesheet" href="shared.css?v=3">
+<link rel="stylesheet" href="style.css?v=3">
+</head>
+<body>
+<nav class="nav"><div class="nav-in">
+  <a class="brand" href="index.html"><span class="brand-mark">&#10047;</span> بوكيه رقمي</a>
+  <div class="nav-links">
+    <a href="index.html">الرئيسية</a>
+    <a href="create.html" class="on">اعمل بوكيه</a>
+    <a href="gallery.html">أمثلة</a>
+    <a href="about.html">إزاي بيشتغل</a>
+  </div>
+</div></nav>
+
+<div id="setup" class="screen">
+  <div class="sheet">
+    <div class="kicker">bouquet.py</div>
+    <h1>بوكيه رقمي</h1>
+    <p class="lede">اكتب اسم ورسالة، والبوكيه بيتجمّع قدامك وردة وردة، والكارت بيفتح باسمك في الآخر.</p>
+    <form id="form" autocomplete="off">
+      <label class="field">
+        <span>الاسم اللي على البوكيه</span>
+        <input id="name" maxlength="22" placeholder="مصطفى" required>
+      </label>
+      <label class="field">
+        <span>الرسالة</span>
+        <textarea id="msg" maxlength="200" rows="3" placeholder="كل الورد اللي في الدنيا ما يوصف مقدارك"></textarea>
+      </label>
+      <label class="field">
+        <span>من (اختياري)</span>
+        <input id="from" maxlength="18" placeholder="من القلب">
+      </label>
+      <button type="submit" class="primary" id="go">شوف البوكيه</button>
+    </form>
+    <p class="tiny">كل حاجة بتحصل على جهازك، مفيش أي بيانات بتتبعت لأي مكان.</p>
+  </div>
+</div>
+
+<div id="stage" class="screen hidden">
+  <div class="frame">
+    <canvas id="scene" width="720" height="1280" aria-label="بوكيه ورد متحرك"></canvas>
+  </div>
+  <div class="bar">
+    <button id="again" class="ghost">إعادة</button>
+    <button id="dl" class="primary">تنزيل الفيديو</button>
+    <button id="edit" class="ghost">تعديل</button>
+  </div>
+  <div id="toast" class="toast"></div>
+</div>
+
+<script src="app.js?v=2"></script>
+<script src="scene.js?v=2"></script>
+<script src="ui.js?v=2"></script>
+
+<footer class="foot"><div class="wrap foot-in">
+  <span>بوكيه رقمي — كل حاجة بتتعمل على جهازك، مفيش بيانات بتتبعت.</span>
+  <span class="foot-links">
+    <a href="index.html">الرئيسية</a><a href="create.html">اعمل بوكيه</a>
+    <a href="gallery.html">أمثلة</a><a href="about.html">إزاي بيشتغل</a>
+  </span>
+</div></footer>
+</body>
+</html>
