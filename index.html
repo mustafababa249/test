@@ -107,7 +107,8 @@ const SUBJ={};LIB.s.forEach(s=>{SUBJ[s.id]=s});
 function subjName(id){const s=SUBJ[id];return s?s.name:''}
 function subjMeta(id){const s=SUBJ[id];if(!s)return '';return (SEM_LABEL[s.semester]||'')+(s.doctor?' · '+s.doctor:'')}
 let LIBRARY=[],LECTURES=[];
-function rebuildLibrary(){for(const k in SUBJ)delete SUBJ[k];LIB.s.forEach(s=>{SUBJ[s.id]=s});LIBRARY=LIB.r.map(r=>({id:r.id,title:r.title,type:r.type,kind:LIB_TYPES[r.type]||r.type,subject:subjName(r.subject_id),sem:(SUBJ[r.subject_id]||{}).semester||0,meta:subjMeta(r.subject_id),url:r.url||'',file_path:r.file_path||''}));LECTURES=LIBRARY.filter(x=>x.type==='links')}
+function subjectOrder(a,b){const sem=(x)=>Number(x.semester)||0;const shared=(x)=>((x.dept==='common'||((x.depts||[]).length>1))?0:1);return sem(a)-sem(b)||shared(a)-shared(b)||String(a.name||'').localeCompare(String(b.name||''),'en')}
+function rebuildLibrary(){LIB.s.sort(subjectOrder);for(const k in SUBJ)delete SUBJ[k];LIB.s.forEach(s=>{SUBJ[s.id]=s});LIBRARY=LIB.r.map(r=>({id:r.id,title:r.title,type:r.type,kind:LIB_TYPES[r.type]||r.type,subject:subjName(r.subject_id),sem:(SUBJ[r.subject_id]||{}).semester||0,meta:subjMeta(r.subject_id),url:r.url||'',file_path:r.file_path||''}));LECTURES=LIBRARY.filter(x=>x.type==='links')}
 rebuildLibrary();
 const seed={
  quizzes:[
