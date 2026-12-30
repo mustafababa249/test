@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="بوابة دفعة الهندسة">
+  <rect width="512" height="512" rx="96" fill="#101f35"/>
+  <rect x="34" y="34" width="444" height="444" rx="74" fill="none" stroke="#d8b66f" stroke-width="10" opacity=".55"/>
+  <path d="M150 156h212v46H206v52h132v44H206v58h160v46H150z" fill="#f1dfb0"/>
+  <circle cx="356" cy="330" r="17" fill="#d8b66f"/>
+  <text x="256" y="446" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="42" letter-spacing="7" fill="#d8b66f">UST</text>
+</svg>
