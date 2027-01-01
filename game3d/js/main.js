@@ -43,11 +43,20 @@ function sunDirFrom(elevDeg, azDeg) {
 // above the pack's 0.05 (architectural) so the street stays playable on a phone.
 const KI = 1.6;
 const TODS = {
-  day:    { name: 'نهار', key: 0xfff3e2, keyI: 1.7, fill: 0xd8d4c8, ratio: 0.50, zenith: 0x3d6ea8, horizon: 0xcbd3d4, fog: 0xe3d6c0, fogNear: 250, fogFar: 1400, elev: 58, az: 235, ortho: 110, orthoY: 110, ground: 0xc9b394, lamp: false },
-  sunset: { name: 'غروب', key: 0xff9a3c, keyI: 1.3, fill: 0xd0a184, ratio: 1.0, zenith: 0x2f4c7a, horizon: 0xe8b98a, fog: 0xe8b98a, fogNear: 220, fogFar: 1100, elev: 24, az: 268, ortho: 160, orthoY: 80, ground: 0xc9b394, lamp: false },
-  night:  { name: 'ليل', key: 0x9fb4d6, keyI: 0.75, fill: 0x4a5f88, ratio: 1.3, zenith: 0x0b1220, horizon: 0x1b2637, fog: 0x1a2434, fogNear: 120, fogFar: 600, elev: 50, az: 140, ortho: 110, orthoY: 110, ground: 0x8a8070, lamp: true },
+  day:    { name: 'نهار', h: 13.0, key: 0xfff3e2, keyI: 1.7, fill: 0xd8d4c8, ratio: 0.50, zenith: 0x3d6ea8, horizon: 0xcbd3d4, fog: 0xe3d6c0, fogNear: 250, fogFar: 1400, elev: 58, az: 235, ortho: 110, orthoY: 110, ground: 0xc9b394, lamp: false },
+  sunset: { name: 'غروب', h: 17.8, key: 0xff9a3c, keyI: 1.3, fill: 0xd0a184, ratio: 1.0, zenith: 0x2f4c7a, horizon: 0xe8b98a, fog: 0xe8b98a, fogNear: 220, fogFar: 1100, elev: 24, az: 268, ortho: 160, orthoY: 80, ground: 0xc9b394, lamp: false },
+  night:  { name: 'ليل', h: 20.5, key: 0x9fb4d6, keyI: 0.75, fill: 0x4a5f88, ratio: 1.3, zenith: 0x0b1220, horizon: 0x1b2637, fog: 0x1a2434, fogNear: 120, fogFar: 600, elev: 50, az: 140, ortho: 110, orthoY: 110, ground: 0x8a8070, lamp: true },
 };
 let tod = 'day';
+// one clock (0..24 h) drives sun, sky, fog, shadows and the night lights.
+// The three buttons just move the clock; nothing else sets lighting.
+let todHours = 13.0;
+const TOD_STOPS = [
+  [0, 'night'], [5.4, 'night'], [7.2, 'day'], [16.2, 'day'],
+  [18.0, 'sunset'], [19.8, 'night'], [24, 'night'],
+];
+const lerpN = (a, b, t) => a + (b - a) * t;
+const lerpC = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(HORIZON);
 scene.fog = new THREE.Fog(0xcfc3ae, 200, 1200);
@@ -1375,28 +1384,56 @@ function setSkyColors(topHex, botHex) {
   col.needsUpdate = true;
 }
 
-function applyTod(name) {
-  tod = name;
-  const t = TODS[name];
-  setSkyColors(t.zenith, t.horizon);
-  scene.background = new THREE.Color(t.fog);
-  scene.fog.color.set(t.fog);
-  scene.fog.near = t.fogNear;
-  scene.fog.far = t.fogFar;
-  sun.intensity = t.keyI;
-  sun.color.set(t.key);
-  hemi.color.set(t.fill);
-  hemi.intensity = t.keyI * t.ratio;
-  SUN_DIR = sunDirFrom(t.elev, t.az);
+function applyTime(h) {
+  todHours = ((h % 24) + 24) % 24;
+  let i = 0;
+  while (i < TOD_STOPS.length - 2 && todHours > TOD_STOPS[i + 1][0]) i++;
+  const [h0, k0] = TOD_STOPS[i], [h1, k1] = TOD_STOPS[i + 1];
+  const t = h1 > h0 ? Math.min(1, Math.max(0, (todHours - h0) / (h1 - h0))) : 0;
+  const A = TODS[k0], B = TODS[k1];
+  const keyI = lerpN(A.keyI, B.keyI, t);
+  const ratio = lerpN(A.ratio, B.ratio, t);
+  const fogNear = lerpN(A.fogNear, B.fogNear, t), fogFar = lerpN(A.fogFar, B.fogFar, t);
+  const ortho = lerpN(A.ortho, B.ortho, t), orthoY = lerpN(A.orthoY, B.orthoY, t);
+
+  setSkyColors(lerpC(A.zenith, B.zenith, t).getHex(), lerpC(A.horizon, B.horizon, t).getHex());
+  const fogC = lerpC(A.fog, B.fog, t);
+  scene.background = fogC;
+  scene.fog.color.copy(fogC);
+  scene.fog.near = fogNear;
+  scene.fog.far = fogFar;
+  sun.intensity = keyI;
+  sun.color.copy(lerpC(A.key, B.key, t));
+  hemi.color.copy(lerpC(A.fill, B.fill, t));
+  hemi.intensity = keyI * ratio;
+  ground.material.color.copy(lerpC(A.ground, B.ground, t));
+
+  // sun arc from the clock: up at 6, highest at 12.5, down at 19
+  const sunUp = Math.sin(Math.PI * (todHours - 6) / 13);
+  if (sunUp > 0.02) {
+    SUN_DIR = sunDirFrom(62 * sunUp, 90 + 180 * Math.min(1, Math.max(0, (todHours - 6) / 13)));
+  } else {
+    SUN_DIR = sunDirFrom(TODS.night.elev, TODS.night.az);   // moonlight
+  }
+  const nightF = 1 - Math.min(1, Math.max(0, sunUp / 0.22));
+
   const sc2 = sun.shadow.camera;
-  const oX = Math.min(t.ortho, 70), oY = Math.min(t.orthoY, 70);
+  const oX = Math.min(ortho, 70), oY = Math.min(orthoY, 70);
   sc2.left = -oX; sc2.right = oX; sc2.top = oY; sc2.bottom = -oY;
   sc2.updateProjectionMatrix();
-  ground.material.color.set(t.ground);
-  roadMat.color.setScalar(name === 'night' ? 1.6 : 1.0);
-  headLight.intensity = t.lamp ? 2.2 : 0;
+
+  roadMat.color.setScalar(1 + nightF * 0.6);
+  headLight.intensity = nightF * 2.2;
+  // night: shop signs light up and the windows glow, nothing else changes
+  signMat.emissiveIntensity = nightF * 0.95;
+  bldMat.emissiveIntensity = nightF * 0.09;
   const el = $('#tod');
-  if (el) el.textContent = t.name;
+  if (el) el.textContent = TOD_LABEL[k0 === k1 ? k0 : (t < 0.5 ? k0 : k1)];
+}
+
+function applyTod(name) {
+  tod = name;
+  applyTime(TODS[name].h);
 }
 
 // ---------------------------------------------------------------- landmarks
@@ -2124,7 +2161,14 @@ async function boot() {
   SHOPS = SHOP_DATA || [];
   signAtlas = makeSignAtlas(SHOPS);
   signMat.map = signAtlas;
+  signMat.emissiveMap = signAtlas;
+  signMat.emissive = new THREE.Color(0xffffff);
+  signMat.emissiveIntensity = 0;
   signMat.needsUpdate = true;
+  bldMat.emissiveMap = bldMat.map;
+  bldMat.emissive = new THREE.Color(0xffd9a0);
+  bldMat.emissiveIntensity = 0;
+  bldMat.needsUpdate = true;
   landmarkClearZones();
   buildLandmarks();
 
@@ -2276,6 +2320,8 @@ async function boot() {
     },
     camState: () => ({ pos: [camera.position.x, camera.position.y, camera.position.z], fov: camera.fov, trauma: car.trauma || 0 }),
     setVehicle, measure: (k) => measureVehicle(k),
+    setTime: (h) => applyTime(h),
+    todHours: () => todHours,
     measureAll: () => Object.fromEntries(Object.keys(VEHICLES).map((k) => [k, measureVehicle(k)])),
     jump: (lat, lon, h) => { car.pos.set((lon - LON0) * MX, -(lat - LAT0) * MZ); car.heading = h || 0; car.v = 0; },
   };
