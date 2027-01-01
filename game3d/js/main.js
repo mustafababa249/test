@@ -2199,6 +2199,105 @@ function roadAheadHint() {
   return { d: 170, side: 'straight' };
 }
 
+
+// ---------------------------------------------------------------- street life
+// Traffic: one InstancedMesh for the whole street, so the moving cars cost one
+// draw call no matter how many of them are on screen.
+const TRAFFIC_N = 20;
+const trafficCars = [];
+let trafficMesh = null;
+const _tm = new THREE.Matrix4(), _tq = new THREE.Quaternion(), _te = new THREE.Euler();
+const _tp = new THREE.Vector3(), _tsc = new THREE.Vector3(1, 1, 1);
+
+function initTraffic() {
+  const geo = partsGeo(sedanParts(0xd8d2c6, false));
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const m = new THREE.InstancedMesh(geo, mat, TRAFFIC_N);
+  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  m.frustumCulled = false;
+  m.castShadow = true;
+  const cols = [0xe8e2d4, 0x9a3b32, 0x2f4c6a, 0xd8c9a0, 0x3f4a3f, 0x8c8f92, 0xb0762f];
+  for (let i = 0; i < TRAFFIC_N; i++) {
+    m.setColorAt(i, new THREE.Color(cols[i % cols.length]));
+    trafficCars.push({ lane: null, s: 0, total: 0, dir: 1, speed: 7 + (i % 6), off: 2.3 + (i % 3) * 0.5 });
+  }
+  if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  trafficMesh = m;
+  scene.add(m);
+}
+
+function laneTotal(p) {
+  let t = 0;
+  for (let i = 0; i < p.length - 1; i++) t += Math.hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]);
+  return t;
+}
+
+function pickLane(cx, cz) {
+  // prefer the street the player is actually on: near, and pointing the same way
+  const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+  let best = null, bestScore = -1e9;
+  for (const t of tiles.values()) {
+    for (const e of t.all) {
+      if (!DRIVABLE.has(e.c) || e.p.length < 3) continue;
+      let bd = 1e9, bdx = 0, bdz = 0;
+      for (let i = 0; i < e.p.length - 1; i++) {
+        const ax = e.p[i][0], az = e.p[i][1], bx = e.p[i + 1][0], bz = e.p[i + 1][1];
+        const d = Math.hypot((ax + bx) / 2 - cx, (az + bz) / 2 - cz);
+        if (d < bd) { bd = d; const L = Math.hypot(bx - ax, bz - az) || 1; bdx = (bx - ax) / L; bdz = (bz - az) / L; }
+      }
+      if (bd > 150) continue;
+      const score = Math.abs(bdx * fx + bdz * fz) * 2 - bd / 120;
+      if (score > bestScore) { bestScore = score; best = e; }
+    }
+  }
+  return best;
+}
+
+function lanePoint(p, s) {
+  let acc = 0;
+  for (let i = 0; i < p.length - 1; i++) {
+    const ax = p[i][0], az = p[i][1], bx = p[i + 1][0], bz = p[i + 1][1];
+    const L = Math.hypot(bx - ax, bz - az) || 1;
+    if (s <= acc + L) {
+      const f = (s - acc) / L;
+      return { x: ax + (bx - ax) * f, z: az + (bz - az) * f, dx: (bx - ax) / L, dz: (bz - az) / L };
+    }
+    acc += L;
+  }
+  const n = p.length - 1;
+  const ax = p[n - 1][0], az = p[n - 1][1], bx = p[n][0], bz = p[n][1];
+  const L = Math.hypot(bx - ax, bz - az) || 1;
+  return { x: bx, z: bz, dx: (bx - ax) / L, dz: (bz - az) / L };
+}
+
+function stepTraffic(dt) {
+  if (!trafficMesh) return;
+  const cx = car.pos.x, cz = car.pos.y;
+  for (let i = 0; i < trafficCars.length; i++) {
+    const tc = trafficCars[i];
+    if (!tc.lane) {
+      tc.lane = pickLane(cx, cz);
+      if (!tc.lane) { _tm.makeScale(0, 0, 0); trafficMesh.setMatrixAt(i, _tm); continue; }
+      tc.total = laneTotal(tc.lane.p);
+      tc.s = Math.random() * tc.total;
+      tc.dir = Math.random() < 0.5 ? 1 : -1;
+    }
+    tc.s += tc.speed * tc.dir * dt;
+    if (tc.s > tc.total) tc.s = 0;
+    else if (tc.s < 0) tc.s = tc.total;
+    const pt = lanePoint(tc.lane.p, tc.s);
+    const dx = pt.dx * tc.dir, dz = pt.dz * tc.dir;
+    const px = pt.x - dz * tc.off, pz = pt.z + dx * tc.off;   // keep right
+    if (Math.hypot(px - cx, pz - cz) < 9) { _tm.makeScale(0, 0, 0); trafficMesh.setMatrixAt(i, _tm); continue; }
+    _te.set(0, Math.atan2(dx, dz), 0);
+    _tq.setFromEuler(_te);
+    _tp.set(px, 0, pz);
+    _tm.compose(_tp, _tq, _tsc);
+    trafficMesh.setMatrixAt(i, _tm);
+  }
+  trafficMesh.instanceMatrix.needsUpdate = true;
+}
+
 function drawMinimap() {
   const S = 184, R = 340;
   mm.clearRect(0, 0, S, S);
@@ -2381,7 +2480,7 @@ async function boot() {
   go.disabled = false;
   go.innerHTML = ICONS.play + '<span>يلا نمشي</span>';
   go.setAttribute('aria-label', 'ابدأ السواقة');
-  go.onclick = () => { $('#start').style.display = 'none'; running = true; };
+  go.onclick = () => { $('#start').style.display = 'none'; running = true; initTraffic(); };
 
   updateStreaming(car.pos.x, car.pos.y);
   window.__g = {
@@ -2490,6 +2589,7 @@ function frame(now) {
   sun.target.updateMatrixWorld();
   const frozen = performance.now() < hitStopUntil;
   if (running && !frozen) { stepCar(dt); updateStreaming(car.pos.x, car.pos.y); }
+  stepTraffic(dt);
   propT += dt; if (propT > 0.4) { propT = 0; updatePropLod(car.pos.x, car.pos.y); }
   stepDebris(dt);
   stepFlash();
