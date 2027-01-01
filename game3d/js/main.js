@@ -122,6 +122,25 @@ function hash2(x, z) {
   return ((h ^ (h >> 16)) >>> 0) / 4294967295;
 }
 
+let LM_CLEAR = [];
+function landmarkClearZones() {
+  const out = [];
+  for (const l of LANDMARKS) {
+    if (l.cat === 'bridge' || l.cat === 'park' || l.cat === 'square' || l.cat === 'other') continue;
+    const r = l.cat === 'stadium' ? 62 : (l.cat === 'tower' ? 26 : 22);
+    out.push([(l.lon - LON0) * MX, -(l.lat - LAT0) * MZ, r * r]);
+  }
+  LM_CLEAR = out;
+}
+
+function inLandmarkZone(x, z) {
+  for (const c of LM_CLEAR) {
+    const dx = x - c[0], dz = z - c[1];
+    if (dx * dx + dz * dz < c[2]) return true;
+  }
+  return false;
+}
+
 function buildTile(tx, tz, data) {
   const g = new THREE.Group();
   const ox = tx * TILE, oz = tz * TILE;
@@ -162,6 +181,7 @@ function buildTile(tx, tz, data) {
       if (z < minz) minz = z; if (z > maxz) maxz = z;
     }
     if (pts.length < 3) continue;
+    if (LM_CLEAR.length && inLandmarkZone((minx + maxx) / 2, (minz + maxz) / 2)) continue;
     const r = hash2(Math.round(minx * 0.5), Math.round(minz * 0.5));
     const big = (maxx - minx) * (maxz - minz) > 450;
     let h = lv > 0 ? Math.min(lv * 3.1, 55) : 3.0 + r * 3.6;
@@ -569,6 +589,7 @@ async function boot() {
   for (const t of meta.tiles) EXIST.add(t[0] + '_' + t[1]);
   try { POIS = await getJSON('./data/poi.json.gz'); } catch (e) { POIS = []; }
   try { LANDMARKS = await getJSON('./data/landmarks.json.gz'); } catch (e) { LANDMARKS = []; }
+  landmarkClearZones();
   buildLandmarks();
 
   const sx = (32.5295 - LON0) * MX, sz = -(15.6060 - LAT0) * MZ;
