@@ -157,29 +157,33 @@ function makeNoiseTexture(base, amp, size) {
 const SHOP_NAMES = ['بقالة الأمين','صيدلية النيل','مخبز الخرطوم','حلاق السلام','ورشة النور','كافتيريا الوادي','قطع غيار','موبايلات','عصائر طبيعية','ملابس جاهزة','مطعم الشرق','مكتبة الجامعة','كهرباء ومنزل','سباكة عامة','أفران الخرطوم','تمر وقهوة','عطارة','كوشة','فول وطعمية','شاي وقهوة','تصليح دراجات','أحذية','حلويات','بقالة','مخبز','صيدلية','ورشة','مطعم'];
 const SIGN_COLORS = [['#1f6f78','#f2e9da'],['#8c2f2f','#f7f1e6'],['#2f4c7a','#f7f1e6'],['#b0762f','#17140f'],['#f2e9da','#17140f'],['#2d6a4f','#f7f1e6'],['#5b3a6e','#f7f1e6'],['#c9b394','#17140f']];
 function makeSignAtlas() {
-  const S = 1024, N = 8, C = S / N;
-  const c = document.createElement('canvas'); c.width = S; c.height = S;
+  // cells are wide, not square: a shopfront sign is roughly 5 m by 0.85 m, so square
+  // cells would smear the letters sideways when they land on the wall
+  const CW = 512, CH = 128, NX = 4, NY = 8;
+  const c = document.createElement('canvas'); c.width = CW * NX; c.height = CH * NY;
   const g = c.getContext('2d');
-  g.fillStyle = '#e9e2d4'; g.fillRect(0, 0, S, S);
-  for (let i = 0; i < N * N; i++) {
-    const col = i % N, row = (i / N) | 0;
-    const x = col * C, y = row * C;
+  g.fillStyle = '#e9e2d4'; g.fillRect(0, 0, c.width, c.height);
+  for (let i = 0; i < NX * NY; i++) {
+    const col = i % NX, row = (i / NX) | 0;
+    const x = col * CW, y = row * CH;
     const pal = SIGN_COLORS[i % SIGN_COLORS.length];
     const name = SHOP_NAMES[i % SHOP_NAMES.length];
-    g.fillStyle = pal[0]; g.fillRect(x + 2, y + 2, C - 4, C - 4);
-    g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 3; g.strokeRect(x + 5, y + 5, C - 10, C - 10);
+    g.fillStyle = pal[0]; g.fillRect(x + 2, y + 2, CW - 4, CH - 4);
+    g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 3; g.strokeRect(x + 5, y + 5, CW - 10, CH - 10);
     g.fillStyle = pal[1];
-    let fs = 40;
+    let fs = 74;
     g.font = 'bold ' + fs + 'px "Noto Kufi Arabic","Noto Sans Arabic",sans-serif';
-    while (g.measureText(name).width > C - 22 && fs > 18) { fs -= 2; g.font = 'bold ' + fs + 'px "Noto Kufi Arabic","Noto Sans Arabic",sans-serif'; }
+    while (g.measureText(name).width > CW - 34 && fs > 22) { fs -= 2; g.font = 'bold ' + fs + 'px "Noto Kufi Arabic","Noto Sans Arabic",sans-serif'; }
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(name, x + C / 2, y + C / 2);
+    g.fillText(name, x + CW / 2, y + CH / 2 + 2);
     g.fillStyle = 'rgba(255,255,255,0.10)';
-    g.fillRect(x + 8, y + 8, C - 16, 6);
+    g.fillRect(x + 8, y + 8, CW - 16, 5);
   }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
   return t;
 }
 function makeShutterTexture() {
@@ -256,7 +260,7 @@ const tiles = new Map();
 const loading = new Set();
 const RG = new Map();   // road sample points, shared by every tile
 
-const C_DARK = new THREE.Color(0x241f19);
+const C_DARK = new THREE.Color(0x2e2820);
 const C_WHITE = new THREE.Color(0xffffff);
 const C_SHUT = new THREE.Color(0xffffff);
 const C_STEP = new THREE.Color(0xbdb3a2);
@@ -581,8 +585,18 @@ function buildTile(tx, tz, data) {
       if (big) h = Math.max(h, 6.2);
     }
     const base = PALETTE[Math.floor(r * PALETTE.length) % PALETTE.length];
-    // ---- street-facing ground floor: shops, shutters, Arabic signs, awnings
     const cx0 = (minx + maxx) / 2, cz0 = (minz + maxz) / 2;
+    // far from the car: one box for the whole footprint, no shopfronts
+    if (Math.hypot(cx0 - car.pos.x, cz0 - car.pos.y) > 620) {
+      const rect = [[minx, minz], [maxx, minz], [maxx, maxz], [minx, maxz]];
+      prism(bp, bc, bu, rect, h, base, r * 6.28, [false, false, false, false]);
+      aabb.push(minx, minz, maxx, maxz);
+      const k2 = Math.floor(minx / 96) + ',' + Math.floor(minz / 96);
+      let arr2 = grid.get(k2);
+      if (!arr2) { arr2 = []; grid.set(k2, arr2); }
+      arr2.push(aabb.length - 4);
+      continue;
+    }
     // the edge closest to the road that serves this building always gets a shopfront,
     // so a building beside a street never shows a blank ground floor
     let shopEdge = -1;
@@ -643,13 +657,13 @@ function buildTile(tx, tz, data) {
           const stop = hh > 0.64 ? 2.55 : (1.05 + hh * 1.7);
           vquad(hp, hc, hu, ax + nx * 0.06, az + nz * 0.06, bx + nx * 0.06, bz + nz * 0.06, 0.10, stop, C_SHUT, 0, 0, Math.max(1, (t1 - t0) * EL / 1.3), 1);
         }
-        const cell = Math.floor(hash2(Math.round(ax * 3.1), Math.round(bz * 3.3)) * 64) % 64;
-        const row = cell >> 3;
-        const cu0 = (cell % 8) / 8, cu1 = cu0 + 0.125;
+        const cell = Math.floor(hash2(Math.round(ax * 3.1), Math.round(bz * 3.3)) * 32) % 32;
+        const row = cell >> 2;
+        const cu0 = (cell % 4) / 4, cu1 = cu0 + 0.25;
         const cv0 = 1 - (row + 1) / 8, cv1 = 1 - row / 8;
         // sign read from the street: put the texture's left edge on the viewer's left,
         // otherwise the Arabic comes out mirrored on half the buildings
-        const rightDot = (ex / EL) * (-nz) + (ez / EL) * nx;
+        const rightDot = (ex / EL) * nz - (ez / EL) * nx;
         if (rightDot > 0) vquad(sp, sc, su, ax + nx * 0.10, az + nz * 0.10, bx + nx * 0.10, bz + nz * 0.10, 2.62, 3.44, C_WHITE, cu0, cv0, cu1, cv1);
         else vquad(sp, sc, su, bx + nx * 0.10, bz + nz * 0.10, ax + nx * 0.10, az + nz * 0.10, 2.62, 3.44, C_WHITE, cu0, cv0, cu1, cv1);
         if (hh > 0.72) {
@@ -908,14 +922,30 @@ function buildTile(tx, tz, data) {
     }
     if (treePts.length > 170) break;
   }
-  if (treePts.length) {
+  // keep trees off the carriageway: a kerbside tree must clear every road it sits near,
+  // including the cross street at an intersection
+  const trees = treePts.filter(([tx2, tz2]) => {
+    for (const r of data.r) {
+      const w2 = ((WIDTHS[CLASSES[r[0]] || 'other'] || 7) / 2) + 1.4;
+      const flat = r[2];
+      for (let i = 0; i + 3 < flat.length; i += 2) {
+        const ax = ox + flat[i], az = oz + flat[i + 1], bx = ox + flat[i + 2], bz = oz + flat[i + 3];
+        const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
+        let t2 = L2 > 0 ? ((tx2 - ax) * dx + (tz2 - az) * dz) / L2 : 0;
+        t2 = Math.max(0, Math.min(1, t2));
+        if (Math.hypot(tx2 - (ax + dx * t2), tz2 - (az + dz * t2)) < w2) return false;
+      }
+    }
+    return true;
+  });
+  if (trees.length) {
     const trunkI = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.3, 2.6, 5),
       new THREE.MeshLambertMaterial({ color: 0x6b5136 }), treePts.length);
     const crownI = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.7, 0),
-      new THREE.MeshLambertMaterial({ color: 0x5c7a42 }), treePts.length);
+      new THREE.MeshLambertMaterial({ color: 0x5c7a42 }), trees.length);
     const m4 = new THREE.Matrix4();
-    for (let i = 0; i < treePts.length; i++) {
-      const x = treePts[i][0], z = treePts[i][1];
+    for (let i = 0; i < trees.length; i++) {
+      const x = trees[i][0], z = trees[i][1];
       m4.makeTranslation(x, 1.3, z);
       trunkI.setMatrixAt(i, m4);
       const s = 0.85 + hash2(Math.round(x * 3), Math.round(z * 3)) * 0.6;
@@ -960,7 +990,7 @@ function buildTile(tx, tz, data) {
   }
 
   scene.add(g);
-  tiles.set(tx + '_' + tz, { group: g, aabb, grid, water, named, all, tx, tz });
+  tiles.set(tx + '_' + tz, { group: g, aabb, grid, water, named, all, tx, tz, builtAt: [car.pos.x, car.pos.y] });
 }
 
 function dropTile(key) {
@@ -1012,6 +1042,13 @@ function updateStreaming(cx, cz) {
     return { k, p, d: Math.hypot((p[0] + 0.5) * TILE - cx, (p[1] + 0.5) * TILE - cz) };
   }).sort((a, b) => b.d - a.d);
   for (const o of order) loadTile(o.p[0], o.p[1]);
+  // a tile built from far away only holds boxes; rebuild it once the car is close
+  const stale = [];
+  for (const [k, t] of tiles) {
+    const d = Math.hypot((t.tx + 0.5) * TILE - cx, (t.tz + 0.5) * TILE - cz);
+    if (d < 900 && Math.hypot(t.builtAt[0] - cx, t.builtAt[1] - cz) > 700) stale.push(k);
+  }
+  for (const k of stale) { const t = tiles.get(k); if (!t) continue; const a = t.tx, b2 = t.tz; dropTile(k); loadTile(a, b2); }
   if (tiles.size > MAX_TILES) {
     const list = [...tiles.entries()].sort((p, q) => {
       const d1 = Math.hypot(p[1].tx * TILE + 512 - cx, p[1].tz * TILE + 512 - cz);
@@ -1312,8 +1349,8 @@ function nearestLandmark() {
 }
 
 // ---------------------------------------------------------------- collision
-function collide(nx, nz) {
-  const r = 1.45;
+function collide(nx, nz, rad) {
+  const r = rad || 1.45;
   const ptx = Math.floor(nx / TILE), ptz = Math.floor(nz / TILE);
   const gx = Math.floor(nx / 96), gz = Math.floor(nz / 96);
   for (let dz = -1; dz <= 1; dz++) {
@@ -1458,8 +1495,20 @@ const camPos = new THREE.Vector3(0, 7, -12);
 function stepCamera(dt) {
   const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
   const p = isPortrait();
-  const back = (p ? 10.0 : 11.5) + Math.min(7, Math.abs(car.v) * 0.25);
-  const want = new THREE.Vector3(car.pos.x - fx * back, (p ? 7.4 : 6.4) + Math.min(1.8, Math.abs(car.v) * 0.04), car.pos.y - fz * back);
+  let back = (p ? 10.0 : 11.5) + Math.min(7, Math.abs(car.v) * 0.25);
+  let high = (p ? 7.4 : 6.4) + Math.min(1.8, Math.abs(car.v) * 0.04);
+  // keep the chase camera out of the facades: walk the boom in until it is clear,
+  // and climb as it comes closer so the shot stays open over the bonnet
+  const full = back;
+  let clear = false;
+  for (let t = 1.0; t >= 0.28; t -= 0.06) {
+    const cx2 = car.pos.x - fx * back * t, cz2 = car.pos.y - fz * back * t;
+    if (!collide(cx2, cz2, 1.35)) { back = back * t; clear = true; break; }
+  }
+  if (!clear) back = full * 0.28;
+  const tight = 1 - back / full;
+  high += tight * 3.4;
+  const want = new THREE.Vector3(car.pos.x - fx * back, high, car.pos.y - fz * back);
   camPos.lerp(want, 1 - Math.exp(-7 * dt));
   camera.position.copy(camPos);
   camera.lookAt(car.pos.x + fx * 10, 1.7, car.pos.y + fz * 10);
@@ -1592,6 +1641,7 @@ async function boot() {
     const ab = t.aabb;
     for (const entry of t.all) {
       if (!DRIVABLE.has(entry.c)) continue;
+      if ((WIDTHS[entry.c] || 7) < 11) continue;   // two cars, parking, and a camera boom
       const p = entry.p;
       for (let i = 0; i < p.length - 1; i++) {
         const ax = p[i][0], az = p[i][1], cx2 = p[i + 1][0], cz2 = p[i + 1][1];
