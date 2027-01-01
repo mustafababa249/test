@@ -1434,26 +1434,38 @@ function readKeys() {
 }
 
 // --- steering wheel: drag around the arc, springs back on release
-const wheelZone = $('#wheelZone'), wheelEl = $('#wheel');
+// Every element the game wires up is looked up once and recorded if it is missing.
+// A missing id is reported by name; it must never throw "null.addEventListener".
+const MISSING_DOM = [];
+function need(sel) {
+  const el = document.querySelector(sel);
+  if (!el) MISSING_DOM.push(sel);
+  return el;
+}
+function wire(el, type, fn, opts) {
+  if (el) el.addEventListener(type, fn, opts);
+}
+const wheelZone = need('#wheelZone'), wheelEl = need('#wheel');
 const MAX_WHEEL_ANGLE = 2.0;     // radians of thumb travel that means full lock
 let wheelPointer = null;
 function wheelCentre() {
+  if (!wheelEl) return { x: 0, y: 0 };
   const r = wheelEl.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 function setWheelVisual(s) {
-  wheelEl.style.transform = `rotate(${s * 115}deg)`;
+  if (wheelEl) wheelEl.style.transform = `rotate(${s * 115}deg)`;
 }
-wheelZone.addEventListener('pointerdown', (e) => {
+wire(wheelZone, 'pointerdown', (e) => {
   wheelPointer = e.pointerId;
-  wheelEl.classList.add('turning');
+  if (wheelEl) wheelEl.classList.add('turning');
   wheelZone.setPointerCapture(e.pointerId);
   const c = wheelCentre();
   const a = Math.atan2(e.clientX - c.x, -(e.clientY - c.y));
   input.steer = Math.max(-1, Math.min(1, a / MAX_WHEEL_ANGLE));
   setWheelVisual(input.steer);
 });
-wheelZone.addEventListener('pointermove', (e) => {
+wire(wheelZone, 'pointermove', (e) => {
   if (e.pointerId !== wheelPointer) return;
   const c = wheelCentre();
   const a = Math.atan2(e.clientX - c.x, -(e.clientY - c.y));
@@ -1464,14 +1476,14 @@ function releaseWheel(e) {
   if (e.pointerId !== wheelPointer) return;
   wheelPointer = null;
   input.steer = 0;
-  wheelEl.classList.remove('turning');
+  if (wheelEl) wheelEl.classList.remove('turning');
   setWheelVisual(0);
 }
-wheelZone.addEventListener('pointerup', releaseWheel);
-wheelZone.addEventListener('pointercancel', releaseWheel);
+wire(wheelZone, 'pointerup', releaseWheel);
+wire(wheelZone, 'pointercancel', releaseWheel);
 
 for (const [id, key] of [['#gas', 'gas'], ['#brake', 'brake'], ['#hand', 'hand']]) {
-  const el = $(id);
+  const el = need(id);
   if (!el) continue;
   const on = (e) => { e.preventDefault(); input[key] = true; el.classList.add('on'); };
   const off = (e) => { e.preventDefault(); input[key] = false; el.classList.remove('on'); };
@@ -2526,7 +2538,16 @@ function showErr(msg) {
   const e = $('#err'); e.style.display = 'block'; e.textContent = msg;
 }
 
+const REQUIRED_DOM = ['#c', '#speed', '#stname', '#street', '#tod', '#map', '#mm', '#wheelZone',
+  '#wheel', '#pedals', '#gas', '#brake', '#hand', '#go', '#start', '#bar', '#err', '#vehRow',
+  '#todRow', '#credit', '#lm', '#turn', '#turnTxt', '#turnArrow'];
+
 async function boot() {
+  const absent = REQUIRED_DOM.filter((sel) => !document.querySelector(sel));
+  if (absent.length || MISSING_DOM.length) {
+    const all = [...new Set([...absent, ...MISSING_DOM])];
+    throw new Error('الصفحة ناقصة عناصر: ' + all.join('، '));
+  }
   bootSet(66, 'بنجهّز الشوارع… 66%');
   const meta = await getJSON(CITY === 'khartoum' ? './data/index.json.gz' : `./data/${CITY}/index.json.gz`);
   LAT0 = meta.lat0; LON0 = meta.lon0; MX = meta.mx; MZ = meta.mz;

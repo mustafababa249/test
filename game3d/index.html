@@ -253,7 +253,7 @@
   }).then(function () {
     if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
     set(64, 'بنجهّز الشوارع… 64%');
-    return import('./js/main.js');
+    return import('./js/main.js?v=20270101a');
   }).catch(function (e) {
     fail('ما قدرنا ننزّل اللعبة: ' + (e && e.message ? e.message : e) +
          ' — اتأكد من النت ودوس حاول تاني.');
