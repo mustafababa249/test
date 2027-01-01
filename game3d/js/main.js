@@ -278,30 +278,84 @@ function updateStreaming(cx, cz) {
 
 // ---------------------------------------------------------------- car
 const car = { pos: new THREE.Vector2(0, 0), heading: 0, v: 0, lat: 0, speedKmh: 0 };
+
+const VEHICLES = {
+  rickshaw: { name: 'ركشة', accel: 7.6, brake: 13.5, max: 22, grip: 4.2, drag: 0.55, turn: 1.65, color: 0xd9a52b },
+  amjad:    { name: 'أمجاد', accel: 6.4, brake: 12.0, max: 25, grip: 3.6, drag: 0.5,  turn: 1.3,  color: 0xdcd6c6 },
+  taxi:     { name: 'تاكسي', accel: 9.0, brake: 15.0, max: 31, grip: 3.9, drag: 0.55, turn: 1.45, color: 0xe8d24a },
+  karro:    { name: 'كارو',  accel: 2.6, brake: 7.0,  max: 7,  grip: 6.0, drag: 0.9,  turn: 1.9,  color: 0x8a6a45 },
+  private:  { name: 'عربية خاصة', accel: 11.0, brake: 16.0, max: 38, grip: 3.4, drag: 0.5, turn: 1.35, color: 0x2f4a63 },
+};
+let vehicle = 'rickshaw';
 const carGroup = new THREE.Group();
-{
-  const bodyMat = new THREE.MeshLambertMaterial({ color: 0xd9a52b });
-  const darkMat = new THREE.MeshLambertMaterial({ color: 0x2b2b2e });
-  const glassMat = new THREE.MeshLambertMaterial({ color: 0x9dc0c9 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.7, 2.5), bodyMat);
-  body.position.y = 0.75; carGroup.add(body);
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.05, 1.7), darkMat);
-  cabin.position.set(0, 1.6, -0.15); carGroup.add(cabin);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.12, 1.9), bodyMat);
-  roof.position.set(0, 2.16, -0.15); carGroup.add(roof);
-  const wind = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.55, 0.06), glassMat);
-  wind.position.set(0, 1.7, 0.72); carGroup.add(wind);
-  const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.22, 10);
-  for (const [x, z] of [[-0.78, 0.95], [0.78, 0.95], [-0.78, -0.95], [0.78, -0.95]]) {
-    const w = new THREE.Mesh(wheelGeo, darkMat);
-    w.rotation.z = Math.PI / 2; w.position.set(x, 0.36, z);
-    carGroup.add(w);
-  }
-  const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.18, 0.08), new THREE.MeshBasicMaterial({ color: 0xffe9b0 }));
-  lamp.position.set(-0.45, 0.8, 1.27); carGroup.add(lamp);
-  const lamp2 = lamp.clone(); lamp2.position.x = 0.45; carGroup.add(lamp2);
-}
 scene.add(carGroup);
+
+function box(w, h, d, color, x, y, z, rot) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
+  m.position.set(x, y, z);
+  if (rot) m.rotation.z = rot;
+  return m;
+}
+
+function buildVehicle(kind) {
+  while (carGroup.children.length) {
+    const c = carGroup.children.pop();
+    if (c.geometry) c.geometry.dispose();
+  }
+  const spec = VEHICLES[kind];
+  const dark = 0x2b2b2e, glass = 0x9dc0c9;
+  if (kind === 'rickshaw') {
+    carGroup.add(box(1.55, 0.7, 2.5, spec.color, 0, 0.75, 0));
+    carGroup.add(box(1.5, 1.05, 1.7, dark, 0, 1.6, -0.15));
+    carGroup.add(box(1.62, 0.12, 1.9, spec.color, 0, 2.16, -0.15));
+    carGroup.add(box(1.4, 0.55, 0.06, glass, 0, 1.7, 0.72));
+    carGroup.add(box(0.3, 0.18, 0.08, 0xffe9b0, -0.45, 0.8, 1.27));
+    carGroup.add(box(0.3, 0.18, 0.08, 0xffe9b0, 0.45, 0.8, 1.27));
+    for (const [x, z] of [[-0.78, 0.95], [0.78, 0.95], [-0.78, -0.95], [0.78, -0.95]]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.22, 10), new THREE.MeshLambertMaterial({ color: dark }));
+      w.rotation.z = Math.PI / 2; w.position.set(x, 0.36, z); carGroup.add(w);
+    }
+  } else if (kind === 'amjad') {
+    carGroup.add(box(1.9, 1.5, 3.9, spec.color, 0, 1.05, -0.2));
+    carGroup.add(box(1.86, 0.9, 1.3, dark, 0, 1.75, 1.35));
+    carGroup.add(box(1.8, 0.5, 0.08, glass, 0, 1.85, 1.95));
+    carGroup.add(box(1.9, 0.3, 3.9, 0x3d6b8a, 0, 0.45, -0.2));
+    for (const [x, z] of [[-0.9, 1.3], [0.9, 1.3], [-0.9, -1.3], [0.9, -1.3]]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.26, 10), new THREE.MeshLambertMaterial({ color: dark }));
+      w.rotation.z = Math.PI / 2; w.position.set(x, 0.42, z); carGroup.add(w);
+    }
+  } else if (kind === 'taxi' || kind === 'private') {
+    const body = kind === 'taxi' ? spec.color : spec.color;
+    carGroup.add(box(1.8, 0.62, 4.2, body, 0, 0.72, 0));
+    carGroup.add(box(1.66, 0.62, 2.0, body, 0, 1.3, -0.25));
+    carGroup.add(box(1.5, 0.44, 0.1, glass, 0, 1.32, 0.78));
+    carGroup.add(box(1.5, 0.44, 0.1, glass, 0, 1.32, -1.26));
+    if (kind === 'taxi') carGroup.add(box(0.7, 0.22, 0.3, 0x2b2b2e, 0, 1.68, -0.2));
+    for (const [x, z] of [[-0.86, 1.35], [0.86, 1.35], [-0.86, -1.35], [0.86, -1.35]]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 10), new THREE.MeshLambertMaterial({ color: dark }));
+      w.rotation.z = Math.PI / 2; w.position.set(x, 0.36, z); carGroup.add(w);
+    }
+  } else if (kind === 'karro') {
+    carGroup.add(box(1.5, 0.16, 2.4, spec.color, 0, 0.85, 0));
+    carGroup.add(box(1.5, 0.5, 0.12, spec.color, 0, 1.15, -1.1));
+    carGroup.add(box(0.12, 0.9, 1.6, 0x6b5236, -0.55, 1.1, 1.5));
+    carGroup.add(box(0.12, 0.9, 1.6, 0x6b5236, 0.55, 1.1, 1.5));
+    carGroup.add(box(0.55, 0.75, 1.5, 0x6b4b32, 0, 1.15, 2.2));
+    carGroup.add(box(0.35, 0.35, 0.55, 0x5b3f2a, 0, 1.6, 2.9));
+    for (const x of [-0.85, 0.85]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.1, 14), new THREE.MeshLambertMaterial({ color: 0x4a3524 }));
+      w.rotation.z = Math.PI / 2; w.position.set(x, 0.62, -0.1); carGroup.add(w);
+    }
+  }
+}
+
+function setVehicle(kind) {
+  vehicle = kind;
+  buildVehicle(kind);
+  car.v = 0; car.lat = 0;
+  document.querySelectorAll('.veh').forEach((el) => el.classList.toggle('on', el.dataset.k === kind));
+}
+buildVehicle('rickshaw');
 
 // ---------------------------------------------------------------- input
 const input = { steer: 0, gas: false, brake: false };
@@ -451,16 +505,17 @@ function stepCar(dt) {
   const gas = (input.gas || kbd.gas) ? 1 : 0;
   const brake = (input.brake || kbd.brake) ? 1 : 0;
   const steerCmd = input.steer || kbd.steer;
-  car.v += (gas * 9.2 - brake * 13.5) * dt;
-  car.v -= car.v * 0.55 * dt;
+  const spec = VEHICLES[vehicle];
+  car.v += (gas * spec.accel - brake * spec.brake) * dt;
+  car.v -= car.v * spec.drag * dt;
   if (!gas && !brake) car.v *= Math.max(0, 1 - 1.1 * dt);
-  car.v = Math.max(-7, Math.min(34, car.v));
+  car.v = Math.max(-spec.max * 0.25, Math.min(spec.max, car.v));
 
   const sp = Math.abs(car.v);
-  const yaw = steerCmd * (1.55 / (1 + sp * 0.055)) * Math.min(1, sp / 2.2) * Math.sign(car.v || 1);
+  const yaw = steerCmd * (spec.turn / (1 + sp * 0.055)) * Math.min(1, sp / 2.2) * Math.sign(car.v || 1);
   car.heading += yaw * dt;
   car.lat += -yaw * sp * 0.42 * dt;
-  car.lat *= Math.max(0, 1 - 3.4 * dt);
+  car.lat *= Math.max(0, 1 - spec.grip * dt);
 
   const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
   const rx = Math.cos(car.heading), rz = -Math.sin(car.heading);
@@ -620,6 +675,15 @@ async function boot() {
   if (best < 400 && !collide(bx, bz)) { car.pos.set(bx, bz); car.heading = bh; }
   camPos.set(car.pos.x - Math.sin(car.heading) * 12, 7, car.pos.y - Math.cos(car.heading) * 12);
 
+  const row = $('#vehRow');
+  for (const [k, v] of Object.entries(VEHICLES)) {
+    const el = document.createElement('div');
+    el.className = 'veh' + (k === vehicle ? ' on' : '');
+    el.dataset.k = k;
+    el.textContent = v.name;
+    el.onclick = () => setVehicle(k);
+    row.appendChild(el);
+  }
   const go = $('#go');
   go.disabled = false; go.textContent = 'يلا نمشي';
   go.onclick = () => { $('#start').style.display = 'none'; running = true; };

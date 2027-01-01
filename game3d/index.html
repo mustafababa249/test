@@ -47,6 +47,10 @@
   #go{margin-top:8px;padding:15px 44px;border-radius:16px;border:0;background:#d6a64a;color:#221a0c;
     font:800 19px/1 inherit;box-shadow:0 8px 26px rgba(214,166,74,.3)}
   #go:disabled{opacity:.5;box-shadow:none}
+  #vehRow{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;max-width:340px;margin:6px 0 2px}
+  .veh{padding:9px 13px;border-radius:12px;border:1px solid rgba(240,225,190,.28);background:rgba(20,18,15,.55);
+    color:#f3ead8;font:600 13px/1 inherit}
+  .veh.on{border-color:#d6a64a;background:rgba(214,166,74,.9);color:#221a0c}
   #bar{width:210px;height:5px;border-radius:3px;background:rgba(255,255,255,.13);overflow:hidden}
   #bar i{display:block;height:100%;width:0;background:#d6a64a;transition:width .25s}
   #err{position:fixed;inset:auto 12px 12px 12px;z-index:30;background:#3a1414;border:1px solid #7a2a2a;
@@ -71,6 +75,7 @@
 <div id="start">
   <h1>دَرْب النيل</h1>
   <p>سواقة في شوارع الخرطوم الحقيقية.<br>اسحب بإبهامك الشمال عشان تحرّك، ويمينك بنزين وفرامل.</p>
+  <div id="vehRow"></div>
   <div id="bar"><i></i></div>
   <button id="go" disabled>جاري التحميل…</button>
 </div>
