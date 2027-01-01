@@ -153,10 +153,53 @@ function makeNoiseTexture(base, amp, size) {
   return t;
 }
 
+// --- shop data: the reference pack ships shops.json / awnings.json as top-level arrays.
+// Anything missing or null falls back to the built-in list, so the street always builds.
+let SHOP_DATA = null;     // [{name, type, style, bg, fg, band}]
+let SHOPS = [];           // what the atlas and the wall pass actually use
+let AWN_DATA = null;      // [{projection_ratio, ...}] parallel to SHOP_DATA when it lines up
+const DEFAULT_BAND = 0.82;
+const DEFAULT_AWNING = 1.45;
+
+function normShops(arr) {
+  if (!Array.isArray(arr)) return null;
+  const out = [];
+  for (const s of arr) {
+    if (!s || typeof s !== 'object') continue;
+    const name = typeof s.name === 'string' && s.name.trim() ? s.name.trim() : null;
+    if (!name) continue;
+    const bh = (typeof s.band_height === 'number' && isFinite(s.band_height) && s.band_height >= 0.4 && s.band_height <= 2.0)
+      ? s.band_height : null;
+    const style = (s.style === 'panel' || s.style === 'lightbox') ? s.style : 'painted';
+    out.push({
+      name,
+      type: typeof s.type === 'string' ? s.type : null,
+      style,
+      bg: typeof s.background === 'string' ? s.background : (typeof s.bg === 'string' ? s.bg : null),
+      fg: typeof s.foreground === 'string' ? s.foreground : (typeof s.fg === 'string' ? s.fg : null),
+      band: bh,
+    });
+  }
+  return out.length ? out : null;
+}
+function normAwnings(arr) {
+  if (!Array.isArray(arr)) return null;
+  const out = [];
+  for (const a of arr) {
+    if (!a || typeof a !== 'object') { out.push({}); continue; }
+    const pr = a.projection_ratio;
+    out.push({
+      ratio: (typeof pr === 'number' && isFinite(pr) && pr >= 0) ? pr : null,   // null = unknown
+      kind: typeof a.type === 'string' ? a.type : null,
+    });
+  }
+  return out.length ? out : null;
+}
+
 // --- shop sign atlas: 8x8 Arabic signs, one draw call for every shop on the block
 const SHOP_NAMES = ['بقالة الأمين','صيدلية النيل','مخبز الخرطوم','حلاق السلام','ورشة النور','كافتيريا الوادي','قطع غيار','موبايلات','عصائر طبيعية','ملابس جاهزة','مطعم الشرق','مكتبة الجامعة','كهرباء ومنزل','سباكة عامة','أفران الخرطوم','تمر وقهوة','عطارة','كوشة','فول وطعمية','شاي وقهوة','تصليح دراجات','أحذية','حلويات','بقالة','مخبز','صيدلية','ورشة','مطعم'];
 const SIGN_COLORS = [['#1f6f78','#f2e9da'],['#8c2f2f','#f7f1e6'],['#2f4c7a','#f7f1e6'],['#b0762f','#17140f'],['#f2e9da','#17140f'],['#2d6a4f','#f7f1e6'],['#5b3a6e','#f7f1e6'],['#c9b394','#17140f']];
-function makeSignAtlas() {
+function makeSignAtlas(shops) {
   // cells are wide, not square: a shopfront sign is roughly 5 m by 0.85 m, so square
   // cells would smear the letters sideways when they land on the wall
   const CW = 512, CH = 128, NX = 4, NY = 8;
@@ -167,10 +210,11 @@ function makeSignAtlas() {
     const col = i % NX, row = (i / NX) | 0;
     const x = col * CW, y = row * CH;
     const pal = SIGN_COLORS[i % SIGN_COLORS.length];
-    const name = SHOP_NAMES[i % SHOP_NAMES.length];
-    g.fillStyle = pal[0]; g.fillRect(x + 2, y + 2, CW - 4, CH - 4);
+    const src = shops && shops.length ? shops[i % shops.length] : null;
+    const name = src ? src.name : SHOP_NAMES[i % SHOP_NAMES.length];
+    g.fillStyle = (src && src.bg) || pal[0]; g.fillRect(x + 2, y + 2, CW - 4, CH - 4);
     g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 3; g.strokeRect(x + 5, y + 5, CW - 10, CH - 10);
-    g.fillStyle = pal[1];
+    g.fillStyle = (src && src.fg) || pal[1];
     let fs = 74;
     g.font = 'bold ' + fs + 'px "Noto Kufi Arabic","Noto Sans Arabic",sans-serif';
     while (g.measureText(name).width > CW - 34 && fs > 22) { fs -= 2; g.font = 'bold ' + fs + 'px "Noto Kufi Arabic","Noto Sans Arabic",sans-serif'; }
@@ -219,10 +263,10 @@ function makeAwningTexture() {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
-const signAtlas = makeSignAtlas();
+let signAtlas = null;
 const shutterTex = makeShutterTexture();
 const awningTex = makeAwningTexture();
-const signMat = new THREE.MeshLambertMaterial({ map: signAtlas, vertexColors: true, side: THREE.DoubleSide });
+const signMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 const shutterMat = new THREE.MeshLambertMaterial({ map: shutterTex, vertexColors: true, side: THREE.DoubleSide });
 const awningMat = new THREE.MeshLambertMaterial({ map: awningTex, vertexColors: true, side: THREE.DoubleSide });
 const acMat = new THREE.MeshLambertMaterial({ color: 0xcfcac0 });
@@ -264,6 +308,7 @@ const C_DARK = new THREE.Color(0x2e2820);
 const C_WHITE = new THREE.Color(0xffffff);
 const C_SHUT = new THREE.Color(0xffffff);
 const C_STEP = new THREE.Color(0xbdb3a2);
+const C_SIGNLIP = new THREE.Color(0x2b2620);
 const KERB_FACE = 0xa89a80;
 
 // vertical quad from (a,y0)-(b,y0)-(b,y1)-(a,y1)
@@ -657,15 +702,33 @@ function buildTile(tx, tz, data) {
           const stop = hh > 0.64 ? 2.55 : (1.05 + hh * 1.7);
           vquad(hp, hc, hu, ax + nx * 0.06, az + nz * 0.06, bx + nx * 0.06, bz + nz * 0.06, 0.10, stop, C_SHUT, 0, 0, Math.max(1, (t1 - t0) * EL / 1.3), 1);
         }
-        const cell = Math.floor(hash2(Math.round(ax * 3.1), Math.round(bz * 3.3)) * 32) % 32;
-        const row = cell >> 2;
-        const cu0 = (cell % 4) / 4, cu1 = cu0 + 0.25;
+        const nCells = SHOPS.length ? Math.min(32, SHOPS.length) : 32;
+        const si = Math.floor(hash2(Math.round(ax * 3.1), Math.round(bz * 3.3)) * nCells) % nCells;
+        const shop = SHOPS.length ? SHOPS[si % SHOPS.length] : null;
+        const row = si >> 2;
+        const cu0 = (si % 4) / 4, cu1 = cu0 + 0.25;
         const cv0 = 1 - (row + 1) / 8, cv1 = 1 - row / 8;
+        const band = (shop && shop.band) ? shop.band : DEFAULT_BAND;
+        const yb = 2.62, yt = 2.62 + band;
         // sign read from the street: put the texture's left edge on the viewer's left,
         // otherwise the Arabic comes out mirrored on half the buildings
         const rightDot = (ex / EL) * nz - (ez / EL) * nx;
-        if (rightDot > 0) vquad(sp, sc, su, ax + nx * 0.10, az + nz * 0.10, bx + nx * 0.10, bz + nz * 0.10, 2.62, 3.44, C_WHITE, cu0, cv0, cu1, cv1);
-        else vquad(sp, sc, su, bx + nx * 0.10, bz + nz * 0.10, ax + nx * 0.10, az + nz * 0.10, 2.62, 3.44, C_WHITE, cu0, cv0, cu1, cv1);
+        const proud = (shop && shop.style && shop.style !== 'painted') ? 0.06 : 0;
+        if (proud) {
+          // panel / lightbox: a thin box standing off the wall, so the sun catches its lip
+          const lip = C_SIGNLIP;
+          const off = 0.04;
+          if (rightDot > 0) {
+            vquad(bp, bc, bu, ax + nx * off, az + nz * off, bx + nx * off, bz + nz * off, yt, yt + proud, lip, 0.5, 0.5, 0.6, 0.6);
+            vquad(bp, bc, bu, ax + nx * off, az + nz * off, bx + nx * off, bz + nz * off, yb - proud, yb, lip, 0.5, 0.5, 0.6, 0.6);
+          } else {
+            vquad(bp, bc, bu, bx + nx * off, bz + nz * off, ax + nx * off, az + nz * off, yt, yt + proud, lip, 0.5, 0.5, 0.6, 0.6);
+            vquad(bp, bc, bu, bx + nx * off, bz + nz * off, ax + nx * off, az + nz * off, yb - proud, yb, lip, 0.5, 0.5, 0.6, 0.6);
+          }
+        }
+        const face = proud ? 0.04 + proud : 0.10;
+        if (rightDot > 0) vquad(sp, sc, su, ax + nx * face, az + nz * face, bx + nx * face, bz + nz * face, yb, yt, C_WHITE, cu0, cv0, cu1, cv1);
+        else vquad(sp, sc, su, bx + nx * face, bz + nz * face, ax + nx * face, az + nz * face, yb, yt, C_WHITE, cu0, cv0, cu1, cv1);
         if (hh > 0.72) {
           const sw = Math.min(2.0, (t1 - t0) * EL * 0.34);
           const s1x = (ax + bx) / 2 - (ex / EL) * sw, s1z = (az + bz) / 2 - (ez / EL) * sw;
@@ -673,9 +736,16 @@ function buildTile(tx, tz, data) {
           vquad(bp, bc, bu, s1x + nx * 0.03, s1z + nz * 0.03, s2x + nx * 0.03, s2z + nz * 0.03, 0.02, 0.16, C_STEP, 0.62, 0.5, 0.7, 0.56);
           hquad(bp, bc, bu, s1x + nx * 0.03, s1z + nz * 0.03, s2x + nx * 0.03, s2z + nz * 0.03, nx, nz, 0.38, 0.16, C_STEP, 0.62, 0.5, 0.7, 0.56);
         }
-        if (hh > 0.5) {
+        const awRec = (AWN_DATA && AWN_DATA.length) ? AWN_DATA[si % AWN_DATA.length] : null;
+        const openingW = (t1 - t0) * EL;
+        // projection_ratio: 0 = verified flush shutter (nothing projects), null/absent =
+        // unknown (keep the default awning), a number = that ratio of the opening width
+        const ratio = awRec ? awRec.ratio : null;
+        const projects = !(awRec && ratio === 0);
+        if (hh > 0.5 && projects) {
           const tint = new THREE.Color(AWN_TINT[Math.floor(hh * 97) % AWN_TINT.length]);
-          slantQuad(ap, ac2, au, ax, az, bx, bz, nx, nz, 2.60, 2.28, 1.45, tint, 0, 0, Math.max(1, (t1 - t0) * EL / 2.2), 1);
+          const depth = (typeof ratio === 'number' && ratio > 0) ? Math.max(0.35, Math.min(2.6, ratio * openingW)) : DEFAULT_AWNING;
+          slantQuad(ap, ac2, au, ax, az, bx, bz, nx, nz, 2.60, 2.62 - 0.32 - (depth - DEFAULT_AWNING) * 0.35, depth, tint, 0, 0, Math.max(1, openingW / 2.2), 1);
         }
       }
       // balcony on taller buildings
@@ -1064,15 +1134,15 @@ function updateStreaming(cx, cz) {
 const car = { pos: new THREE.Vector2(0, 0), heading: 0, v: 0, lat: 0, speedKmh: 0 };
 
 const VEHICLES = {
-  rickshaw: { name: 'ركشة', accel: 3.0, max: 20, brakeDecel: 6.6, revAccel: 1.8, revMax: 5,
+  rickshaw: { name: 'ركشة', accel: 3.0, max: 20, brakeDecel: 7.4, revAccel: 1.8, revMax: 5,
               wheelbase: 1.95, maxSteer: 0.62, latMax: 6.2, drag: 0.02, roll: 0.08, color: 0xd9a52b },
-  amjad:    { name: 'أمجاد', accel: 2.6, max: 24, brakeDecel: 6.2, revAccel: 1.5, revMax: 4.5,
+  amjad:    { name: 'أمجاد', accel: 2.6, max: 24, brakeDecel: 7.2, revAccel: 1.5, revMax: 4.5,
               wheelbase: 2.6, maxSteer: 0.55, latMax: 5.6, drag: 0.02, roll: 0.09, color: 0xdcd6c6 },
-  taxi:     { name: 'تاكسي', accel: 4.0, max: 31, brakeDecel: 8.2, revAccel: 2.4, revMax: 6,
+  taxi:     { name: 'تاكسي', accel: 4.0, max: 31, brakeDecel: 8.8, revAccel: 2.4, revMax: 6,
               wheelbase: 2.7, maxSteer: 0.52, latMax: 7.4, drag: 0.015, roll: 0.07, color: 0xe8d24a },
-  karro:    { name: 'كارو',  accel: 1.1, max: 6.5, brakeDecel: 3.4, revAccel: 0.9, revMax: 2.5,
+  karro:    { name: 'كارو',  accel: 1.1, max: 6.5, brakeDecel: 4.0, revAccel: 0.9, revMax: 2.5,
               wheelbase: 2.2, maxSteer: 0.75, latMax: 5.0, drag: 0.03, roll: 0.25, color: 0x8a6a45 },
-  private:  { name: 'عربية خاصة', accel: 5.2, max: 38, brakeDecel: 9.4, revAccel: 2.8, revMax: 7,
+  private:  { name: 'عربية خاصة', accel: 5.2, max: 38, brakeDecel: 9.6, revAccel: 2.8, revMax: 7,
               wheelbase: 2.85, maxSteer: 0.5, latMax: 8.4, drag: 0.012, roll: 0.06, color: 0x2f4a63 },
 };
 let vehicle = 'rickshaw';
@@ -1410,19 +1480,23 @@ function physicsStep(st, inp, spec, dt) {
   if (!gas && !brake && Math.abs(st.v) < 0.25) st.v = 0;
   st.v = Math.max(-spec.revMax, Math.min(spec.max, st.v));
 
-  // steering: gentler with speed, yaw capped by lateral grip
+  // steering: a short ramp into the lock (and a quicker return), and less lock at speed
+  const target = Math.max(-1, Math.min(1, inp.steer || 0));
+  const prevSteer = st.steer || 0;
+  const rate = Math.abs(target) > Math.abs(prevSteer) ? 4.2 : 7.0;
+  st.steer = prevSteer + Math.max(-rate * dt, Math.min(rate * dt, target - prevSteer));
   const sp = Math.abs(st.v);
-  const steerAngle = inp.steer * spec.maxSteer / (1 + sp * 0.055);
+  const steerAngle = st.steer * spec.maxSteer / (1 + sp * 0.075);
   let yawRate = (st.v / spec.wheelbase) * Math.tan(steerAngle);
   const cap = spec.latMax / Math.max(sp, 1.5);
   yawRate = Math.max(-cap, Math.min(cap, yawRate));
-  if (hand) yawRate *= 1.35;
+  if (hand) yawRate *= 1.5;
   st.heading += yawRate * dt;
 
   // lateral: grip holds the line; the handbrake lets the back slide
   if (hand) {
-    st.lat += -yawRate * sp * 0.55 * dt;
-    st.lat *= Math.max(0, 1 - 1.6 * dt);
+    st.lat += -yawRate * sp * 0.85 * dt;
+    st.lat *= Math.max(0, 1 - 1.15 * dt);
   } else {
     st.lat *= Math.max(0, 1 - 11 * dt);
   }
@@ -1457,7 +1531,17 @@ function stepCar(dt) {
   carGroup.position.set(nx, 0, nz);
   carGroup.rotation.y = car.heading;
   headLight.position.set(nx + Math.sin(car.heading) * 7, 1.4, nz + Math.cos(car.heading) * 7);
-  carGroup.rotation.z = -inp.steer * 0.03 * Math.min(1, Math.abs(car.v) / 12);
+  // weight transfer: lean out of the turn, nose down under braking, up under power
+  const yaw = car.yawRate || 0;
+  const accel = (car.v - (car.prevV || 0)) / Math.max(dt, 1e-3);
+  car.prevV = car.v;
+  const tRoll = Math.max(-0.10, Math.min(0.10, yaw * car.v * 0.011));
+  const tPitch = Math.max(-0.055, Math.min(0.045, accel * 0.0055));
+  const k = 1 - Math.exp(-9 * dt);
+  car.roll = (car.roll || 0) + (tRoll - (car.roll || 0)) * k;
+  car.pitch = (car.pitch || 0) + (tPitch - (car.pitch || 0)) * k;
+  carGroup.rotation.z = car.roll;
+  carGroup.rotation.x = -car.pitch;
 }
 
 // headless measurement of the real model, for honest numbers
@@ -1480,7 +1564,8 @@ function measureVehicle(kind) {
   // turn radius at 20 km/h and at 80 km/h (or at top speed if lower)
   const radiusAt = (speed) => {
     const s = { v: speed, heading: 0, lat: 0 };
-    physicsStep(s, { steer: 1, gas: true }, spec, dt);
+    // let the steering ramp settle before reading the radius
+    for (let i = 0; i < 180; i++) physicsStep(s, { steer: 1, gas: true }, spec, dt);
     const r = Math.abs(s.yawRate) > 1e-4 ? speed / Math.abs(s.yawRate) : 9999;
     return +r.toFixed(1);
   };
@@ -1492,8 +1577,15 @@ function measureVehicle(kind) {
 
 // ---------------------------------------------------------------- camera
 const camPos = new THREE.Vector3(0, 7, -12);
+const BASE_FOV = 64;
+let camHeading = 0;
 function stepCamera(dt) {
-  const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+  // the camera lags the car's heading a little, so a turn has weight
+  let dh = car.heading - camHeading;
+  while (dh > Math.PI) dh -= Math.PI * 2;
+  while (dh < -Math.PI) dh += Math.PI * 2;
+  camHeading += dh * (1 - Math.exp(-5.5 * dt));
+  const fx = Math.sin(camHeading), fz = Math.cos(camHeading);
   const p = isPortrait();
   let back = (p ? 10.0 : 11.5) + Math.min(7, Math.abs(car.v) * 0.25);
   let high = (p ? 7.4 : 6.4) + Math.min(1.8, Math.abs(car.v) * 0.04);
@@ -1511,7 +1603,11 @@ function stepCamera(dt) {
   const want = new THREE.Vector3(car.pos.x - fx * back, high, car.pos.y - fz * back);
   camPos.lerp(want, 1 - Math.exp(-7 * dt));
   camera.position.copy(camPos);
-  camera.lookAt(car.pos.x + fx * 10, 1.7, car.pos.y + fz * 10);
+  camera.lookAt(car.pos.x + Math.sin(car.heading) * 10, 1.7, car.pos.y + Math.cos(car.heading) * 10);
+  // speed reads through a few degrees of field of view
+  const spec0 = VEHICLES[vehicle];
+  const fovT = BASE_FOV + 6 * Math.min(1, Math.abs(car.v) / Math.max(4, spec0.max));
+  if (Math.abs(camera.fov - fovT) > 0.05) { camera.fov = fovT; camera.updateProjectionMatrix(); }
   sun.position.set(car.pos.x + SUN_DIR.x * 220, SUN_DIR.y * 220, car.pos.y + SUN_DIR.z * 220);
   sun.target.position.set(car.pos.x, 0, car.pos.y);
   sun.target.updateMatrixWorld();
@@ -1616,6 +1712,13 @@ async function boot() {
   for (const t of meta.tiles) EXIST.add(t[0] + '_' + t[1]);
   try { POIS = await getJSON('./data/poi.json.gz'); } catch (e) { POIS = []; }
   try { LANDMARKS = CITY === 'khartoum' ? await getJSON('./data/landmarks.json.gz') : []; } catch (e) { LANDMARKS = []; }
+  // reference-pack shop data: optional, never fatal
+  try { SHOP_DATA = normShops(await getJSON('./data/shops.json')); } catch (e) { SHOP_DATA = null; }
+  try { AWN_DATA = normAwnings(await getJSON('./data/awnings.json')); } catch (e) { AWN_DATA = null; }
+  SHOPS = SHOP_DATA || [];
+  signAtlas = makeSignAtlas(SHOPS);
+  signMat.map = signAtlas;
+  signMat.needsUpdate = true;
   landmarkClearZones();
   buildLandmarks();
 
@@ -1661,6 +1764,7 @@ async function boot() {
     }
   }
   if (best > -1) { car.pos.set(bx, bz); car.heading = bh; }
+  camHeading = car.heading;
   camPos.set(car.pos.x - Math.sin(car.heading) * 12, 7, car.pos.y - Math.cos(car.heading) * 12);
 
   $('#tod').onclick = () => {
