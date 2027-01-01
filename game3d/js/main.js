@@ -28,25 +28,35 @@ renderer.setSize(innerWidth, innerHeight, false);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 1.0;
 
-const HORIZON = 0xeed3a4;
+// art-direction pack "khartoum-afternoon" v1: colours, sun angles, fog ranges are the pack's own
+const PAL = { sand: 0xc9b394, ochre: 0xb0762f, whitewash: 0xede4d3, shade: 0x5f6b78, water: 0x4a6a63 };
+const HORIZON = 0xcbd3d4;
+function sunDirFrom(elevDeg, azDeg) {
+  const e = elevDeg * Math.PI / 180, a = azDeg * Math.PI / 180;
+  return new THREE.Vector3(Math.cos(e) * Math.sin(a), Math.sin(e), -Math.cos(e) * Math.cos(a)).normalize();
+}
+// key intensity is scaled by KI to fit this renderer's ACES exposure; the pack's
+// fill/key ratios, colours, angles and fog ranges are kept exactly. Night is lifted
+// above the pack's 0.05 (architectural) so the street stays playable on a phone.
+const KI = 1.6;
 const TODS = {
-  day:    { name: 'نهار',  top: 0x8fb8d4, bot: 0xeed3a4, fog: 0xe6cfa6, sun: 2.7, sunCol: 0xffcf94, hemi: 0.7, ground: 0xc9b28c, lamp: false },
-  sunset: { name: 'غروب',  top: 0x3f3a63, bot: 0xe89a58, fog: 0xd9996d, sun: 1.9,  sunCol: 0xff9d5c, hemi: 0.5, ground: 0xa88765, lamp: true },
-  night:  { name: 'ليل',   top: 0x070b14, bot: 0x1a2434, fog: 0x151d29, sun: 0.22, sunCol: 0x8fa6c9, hemi: 0.26, ground: 0x574f43, lamp: true },
+  day:    { name: 'نهار', key: 0xfff6e8, keyI: 1.15 * KI, fill: 0xbfb9ab, ratio: 0.22, zenith: 0x3d6ea8, horizon: 0xcbd3d4, fog: 0xcfc3ae, fogNear: 200, fogFar: 1200, elev: 35, az: 259, ortho: 110, orthoY: 110, ground: 0xc9b394, lamp: false },
+  sunset: { name: 'غروب', key: 0xff9a3c, keyI: 0.55 * KI, fill: 0x9a8378, ratio: 0.60, zenith: 0x2f4c7a, horizon: 0xe8b98a, fog: 0xe8b98a, fogNear: 150, fogFar: 900, elev: 20, az: 268, ortho: 160, orthoY: 70, ground: 0xc9b394, lamp: false },
+  night:  { name: 'ليل', key: 0x8fa3bf, keyI: 0.30, fill: 0x2b3547, ratio: 0.30, zenith: 0x0b1220, horizon: 0x1b2637, fog: 0x101822, fogNear: 80, fogFar: 500, elev: 50, az: 140, ortho: 110, orthoY: 110, ground: 0x8a7f6d, lamp: true },
 };
 let tod = 'day';
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(HORIZON);
-scene.fog = new THREE.Fog(HORIZON, 340, 1000);
+scene.fog = new THREE.Fog(0xcfc3ae, 200, 1200);
 const isPortrait = () => innerHeight > innerWidth;
 const camera = new THREE.PerspectiveCamera(isPortrait() ? 76 : 64, innerWidth / innerHeight, 0.4, 2600);
 
-const hemi = new THREE.HemisphereLight(0xbcd4e6, 0x9a7a52, 0.7);
+const hemi = new THREE.HemisphereLight(0x8fa3bf, 0xc9b394, 0.62);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffcf94, 2.7);
-sun.position.set(-0.72, 0.34, 0.44).normalize().multiplyScalar(260);
+const sun = new THREE.DirectionalLight(0xfff6e8, 2.6);
+sun.position.copy(sunDirFrom(35, 259)).multiplyScalar(260);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.camera.left = -110;
@@ -59,14 +69,14 @@ sun.shadow.bias = -0.0006;
 sun.shadow.normalBias = 0.06;
 scene.add(sun);
 scene.add(sun.target);
-const SUN_DIR = new THREE.Vector3(-0.72, 0.34, 0.44).normalize();
+let SUN_DIR = sunDirFrom(35, 259);
 
 // sky dome (vertex-coloured gradient)
 {
   const geo = new THREE.SphereGeometry(2200, 16, 10);
   const pos = geo.attributes.position;
   const cols = [];
-  const top = new THREE.Color(0x6ea6cc), bot = new THREE.Color(HORIZON);
+  const top = new THREE.Color(0x3d6ea8), bot = new THREE.Color(HORIZON);
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i) / 2200;
     const t = Math.max(0, Math.min(1, (y + 0.15) / 1.1));
@@ -94,8 +104,8 @@ function makeWallTexture() {
     g.fillRect(x, y, 2, 2);
   }
   // darker base course
-  g.fillStyle = 'rgba(90,74,52,0.30)';
-  g.fillRect(0, S - 12, S, 12);
+  g.fillStyle = 'rgba(150,92,32,0.55)';
+  g.fillRect(0, S - 14, S, 14);
   g.fillStyle = 'rgba(255,255,255,0.20)';
   g.fillRect(0, S - 13, S, 2);
   // cornice at the top
@@ -140,10 +150,10 @@ function makeNoiseTexture(base, amp, size) {
 }
 const windowTex = makeWallTexture();
 const asphaltTex = makeNoiseTexture('#8c8880', 0.14, 64);
-const sandTex = makeNoiseTexture('#cbb591', 0.12, 128);
+const sandTex = makeNoiseTexture('#c9b394', 0.12, 128);
 sandTex.repeat.set(90, 90);
 
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(7000, 7000), new THREE.MeshLambertMaterial({ color: 0xc3ad8b, map: sandTex }));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(7000, 7000), new THREE.MeshLambertMaterial({ color: 0xc9b394, map: sandTex }));
 ground.rotation.x = -Math.PI / 2;
 ground.position.y = -0.04;
 ground.receiveShadow = true;
@@ -152,12 +162,12 @@ scene.add(ground);
 asphaltTex.repeat.set(0.35, 0.35);
 const roadMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, map: asphaltTex });
 const bldMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, map: windowTex });
-const waterMat = new THREE.MeshLambertMaterial({ color: 0x2d6f88, side: THREE.DoubleSide });
+const waterMat = new THREE.MeshLambertMaterial({ color: 0x4a6a63, side: THREE.DoubleSide });
 
 const ASPHALT = {
-  motorway: 0x8e8d90, trunk: 0x919093, primary: 0x96948f, secondary: 0x9a9791,
-  tertiary: 0x9f9a92, residential: 0xa49e93, service: 0xaba496, track: 0xbfae8b,
-  footway: 0xc6b899, pedestrian: 0xb0a795, other: 0xa39c90,
+  motorway: 0x7a797d, trunk: 0x7d7c80, primary: 0x817f7b, secondary: 0x85827d,
+  tertiary: 0x89857e, residential: 0x8e8980, service: 0x948e83, track: 0xbfae8b,
+  footway: 0xc6b899, pedestrian: 0x9a9184, other: 0x8c867c,
 };
 const PAVED = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'service']);
 const LINED = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
@@ -189,7 +199,7 @@ function ribbon(pos, col, pts, width, color, y) {
   }
 }
 
-const PALETTE = [0xe6d6b8, 0xd8bd93, 0xc9a273, 0xe8dcc4, 0xbf9468, 0xd4bb95, 0xe3cdae];
+const PALETTE = [0xede4d3, 0xe4d8c2, 0xc9b394, 0xede4d3, 0xc08a45, 0xe0d3bd, 0xc9b394];
 
 function prism(pos, col, uv, pts, h, base, seed) {
   const n = pts.length;
@@ -207,6 +217,19 @@ function prism(pos, col, uv, pts, h, base, seed) {
     uv.push(u0, 1, u1, 1, u1, 1 - v1);
     uv.push(u0, 1, u1, 1 - v1, u0, 1 - v1);
     for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b);
+  }
+  // parapet (سور السطح): the pack's single biggest Khartoum cue, on low buildings only
+  if (h < 14) {
+    const ph = 0.75;
+    const pc = new THREE.Color(base).multiplyScalar(1.3);
+    for (let i = 0; i < n; i++) {
+      const x1 = pts[i][0], z1 = pts[i][1];
+      const x2 = pts[(i + 1) % n][0], z2 = pts[(i + 1) % n][1];
+      pos.push(x1, h, z1, x2, h, z2, x2, h + ph, z2);
+      pos.push(x1, h, z1, x2, h + ph, z2, x1, h + ph, z1);
+      for (let k = 0; k < 6; k++) uv.push(0.5, 0.05);
+      for (let k = 0; k < 6; k++) col.push(pc.r, pc.g, pc.b);
+    }
   }
   const contour = pts.map((p) => new THREE.Vector2(p[0], p[1]));
   let faces = [];
@@ -330,6 +353,27 @@ function buildTile(tx, tz, data) {
     }
     if (roofSpots.length > 260) break;
   }
+  const m5 = new THREE.Matrix4();
+  const dishSpots = [];
+  for (const s of roofSpots) {
+    if (hash2(Math.round(s[0] * 3.3), Math.round(s[2] * 3.7)) > 0.42) dishSpots.push(s);
+    if (dishSpots.length > 70) break;
+  }
+  if (dishSpots.length) {
+    const dishGeo = new THREE.CylinderGeometry(0.42, 0.30, 0.10, 8, 1, false);
+    const dishMat = new THREE.MeshLambertMaterial({ color: 0xdad6cd });
+    const dI = new THREE.InstancedMesh(dishGeo, dishMat, dishSpots.length);
+    const q = new THREE.Quaternion(), eu = new THREE.Euler(), sc = new THREE.Vector3(1, 1, 1), vp = new THREE.Vector3();
+    dishSpots.forEach((s, i) => {
+      eu.set(-0.95, hash2(Math.round(s[0]), Math.round(s[2])) * 6.28, 0);
+      q.setFromEuler(eu);
+      vp.set(s[0], s[1] + 0.55, s[2]);
+      m5.compose(vp, q, sc);
+      dI.setMatrixAt(i, m5);
+    });
+    dI.instanceMatrix.needsUpdate = true;
+    g.add(dI);
+  }
   if (roofSpots.length) {
     const tankGeo = new THREE.CylinderGeometry(0.85, 0.85, 1.5, 7);
     const boxGeo = new THREE.BoxGeometry(2.6, 1.7, 2.4);
@@ -337,7 +381,6 @@ function buildTile(tx, tz, data) {
     const boxMat = new THREE.MeshLambertMaterial({ color: 0xc2ab86 });
     const tanks = roofSpots.filter((s) => s[3] === 0);
     const boxes = roofSpots.filter((s) => s[3] === 1);
-    const m5 = new THREE.Matrix4();
     if (tanks.length) {
       const tI2 = new THREE.InstancedMesh(tankGeo, tankMat, tanks.length);
       tanks.forEach((s, i) => { m5.makeTranslation(s[0], s[1] + 0.75, s[2]); tI2.setMatrixAt(i, m5); });
@@ -684,12 +727,19 @@ function setSkyColors(topHex, botHex) {
 function applyTod(name) {
   tod = name;
   const t = TODS[name];
-  setSkyColors(t.top, t.bot);
+  setSkyColors(t.zenith, t.horizon);
   scene.background = new THREE.Color(t.fog);
   scene.fog.color.set(t.fog);
-  sun.intensity = t.sun;
-  sun.color.set(t.sunCol);
-  hemi.intensity = t.hemi;
+  scene.fog.near = t.fogNear;
+  scene.fog.far = t.fogFar;
+  sun.intensity = t.keyI;
+  sun.color.set(t.key);
+  hemi.color.set(t.fill);
+  hemi.intensity = t.keyI * t.ratio;
+  SUN_DIR = sunDirFrom(t.elev, t.az);
+  const sc2 = sun.shadow.camera;
+  sc2.left = -t.ortho; sc2.right = t.ortho; sc2.top = t.orthoY; sc2.bottom = -t.orthoY;
+  sc2.updateProjectionMatrix();
   ground.material.color.set(t.ground);
   headLight.intensity = t.lamp ? 2.2 : 0;
   const el = $('#tod');
@@ -1129,7 +1179,7 @@ addEventListener('resize', () => {
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 1.0;
 });
 
 boot().then(() => requestAnimationFrame(frame)).catch((e) => {
