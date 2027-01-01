@@ -2048,7 +2048,7 @@ function stepCamera(dt) {
   // 6.5 m fills the frame with car. Portrait pulls the arm back and lifts it, which is
   // what buys the road ahead; landscape keeps the spec's 6.5 m / 2.6 m.
   let back = (p ? 9.4 : 6.5) * (1 + 0.05 * tSpeed);
-  const high = (p ? 3.9 : 2.6) + 0.25 * tSpeed;
+  const high = (p ? 6.2 : 2.6) + 0.25 * tSpeed;
   const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
 
   // collision: walk the boom in until the point is clear, 0.4 m margin
@@ -2107,8 +2107,6 @@ function stepCamera(dt) {
     camera.position.y += ny2 * tr * 0.35;
   }
   camera.lookAt(camLook);
-  // portrait: pitch the arm down so the horizon sits high and the road fills the frame
-  if (p) camera.rotateX(-0.17);
 
   // field of view per orientation: a portrait phone is narrow horizontally, so it needs a
   // wider vertical field to keep the same slice of road in frame
