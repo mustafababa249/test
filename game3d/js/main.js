@@ -92,45 +92,49 @@ let SUN_DIR = sunDirFrom(35, 259);
 }
 
 function makeWallTexture() {
+  // one texture tile = one storey (3.0 m) x ~4.2 m of wall: floor slab line, plaster,
+  // a real window with reveal, frame, sill and grille. UVs repeat per storey in prism().
   const S = 128;
   const c = document.createElement('canvas');
   c.width = S; c.height = S;
   const g = c.getContext('2d');
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
-  // plaster grain
-  for (let i = 0; i < 900; i++) {
+  // plaster grain and damp stains
+  for (let i = 0; i < 1100; i++) {
     const x = Math.random() * S, y = Math.random() * S;
-    g.fillStyle = 'rgba(140,120,90,' + (0.03 + Math.random() * 0.05) + ')';
+    g.fillStyle = 'rgba(150,128,96,' + (0.03 + Math.random() * 0.06) + ')';
     g.fillRect(x, y, 2, 2);
   }
-  // darker base course
-  g.fillStyle = 'rgba(150,92,32,0.55)';
-  g.fillRect(0, S - 14, S, 14);
-  g.fillStyle = 'rgba(255,255,255,0.20)';
-  g.fillRect(0, S - 13, S, 2);
-  // cornice at the top
-  g.fillStyle = 'rgba(255,255,255,0.45)';
-  g.fillRect(0, 0, S, 7);
-  g.fillStyle = 'rgba(80,64,44,0.22)';
-  g.fillRect(0, 7, S, 3);
-  // windows, one row: recess shadow + dark glass + lit sill
-  const winY = 34, winH = 42;
-  for (const wx of [16, 76]) {
-    g.fillStyle = 'rgba(60,48,32,0.35)';
-    g.fillRect(wx - 3, winY - 3, 40, winH + 6);
-    g.fillStyle = '#4c5560';
-    g.fillRect(wx, winY, 34, winH);
-    g.fillStyle = 'rgba(160,185,200,0.55)';
-    g.fillRect(wx, winY, 34, 9);
-    g.fillStyle = 'rgba(20,20,20,0.35)';
-    g.fillRect(wx + 16, winY, 2, winH);
-    g.fillStyle = 'rgba(255,255,255,0.55)';
-    g.fillRect(wx - 4, winY + winH + 1, 42, 3);
+  for (let i = 0; i < 5; i++) {
+    const x = Math.random() * S, w = 8 + Math.random() * 22, h = 20 + Math.random() * 60;
+    const grd = g.createLinearGradient(0, 0, 0, h);
+    grd.addColorStop(0, 'rgba(120,100,70,0.14)');
+    grd.addColorStop(1, 'rgba(120,100,70,0)');
+    g.fillStyle = grd; g.fillRect(x, S - h, w, h);
   }
+  // floor slab line at the top of the storey
+  g.fillStyle = 'rgba(255,255,255,0.42)'; g.fillRect(0, 0, S, 5);
+  g.fillStyle = 'rgba(80,64,44,0.28)'; g.fillRect(0, 5, S, 3);
+  // window: recess shadow, frame, glass, mullion, grille, sill
+  const wx = 20, winY = 32, ww = 52, wh = 54;
+  g.fillStyle = 'rgba(40,32,22,0.45)'; g.fillRect(wx - 5, winY - 5, ww + 10, wh + 10);
+  g.fillStyle = '#b9b2a2'; g.fillRect(wx - 3, winY - 3, ww + 6, wh + 6);
+  g.fillStyle = '#2e3438'; g.fillRect(wx, winY, ww, wh);
+  g.fillStyle = 'rgba(150,180,200,0.35)'; g.fillRect(wx + 3, winY + 3, ww - 6, 14);
+  g.fillStyle = 'rgba(185,178,162,0.95)';
+  g.fillRect(wx + ww / 2 - 1, winY, 2, wh);
+  g.fillRect(wx, winY + wh / 2 - 1, ww, 2);
+  // grille bars on some windows
+  if (Math.random() > 0.45) {
+    g.fillStyle = 'rgba(30,30,30,0.55)';
+    for (let i = 4; i < ww; i += 9) g.fillRect(wx + i, winY, 1, wh);
+  }
+  g.fillStyle = 'rgba(255,255,255,0.6)'; g.fillRect(wx - 6, winY + wh + 3, ww + 12, 3);
+  g.fillStyle = 'rgba(50,40,28,0.30)'; g.fillRect(wx - 6, winY + wh + 6, ww + 12, 4);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = THREE.RepeatWrapping;
-  t.wrapT = THREE.ClampToEdgeWrapping;
-  t.anisotropy = 2;
+  t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
   return t;
 }
 
@@ -148,6 +152,79 @@ function makeNoiseTexture(base, amp, size) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
+
+// --- shop sign atlas: 8x8 Arabic signs, one draw call for every shop on the block
+const SHOP_NAMES = ['بقالة الأمين','صيدلية النيل','مخبز الخرطوم','حلاق السلام','ورشة النور','كافتيريا الوادي','قطع غيار','موبايلات','عصائر طبيعية','ملابس جاهزة','مطعم الشرق','مكتبة الجامعة','كهرباء ومنزل','سباكة عامة','أفران الخرطوم','تمر وقهوة','عطارة','كوشة','فول وطعمية','شاي وقهوة','تصليح دراجات','أحذية','حلويات','بقالة','مخبز','صيدلية','ورشة','مطعم'];
+const SIGN_COLORS = [['#1f6f78','#f2e9da'],['#8c2f2f','#f7f1e6'],['#2f4c7a','#f7f1e6'],['#b0762f','#17140f'],['#f2e9da','#17140f'],['#2d6a4f','#f7f1e6'],['#5b3a6e','#f7f1e6'],['#c9b394','#17140f']];
+function makeSignAtlas() {
+  const S = 1024, N = 8, C = S / N;
+  const c = document.createElement('canvas'); c.width = S; c.height = S;
+  const g = c.getContext('2d');
+  g.fillStyle = '#e9e2d4'; g.fillRect(0, 0, S, S);
+  for (let i = 0; i < N * N; i++) {
+    const col = i % N, row = (i / N) | 0;
+    const x = col * C, y = row * C;
+    const pal = SIGN_COLORS[i % SIGN_COLORS.length];
+    const name = SHOP_NAMES[i % SHOP_NAMES.length];
+    g.fillStyle = pal[0]; g.fillRect(x + 2, y + 2, C - 4, C - 4);
+    g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 3; g.strokeRect(x + 5, y + 5, C - 10, C - 10);
+    g.fillStyle = pal[1];
+    let fs = 40;
+    g.font = 'bold ' + fs + 'px "Noto Kufi Arabic","Noto Sans Arabic",sans-serif';
+    while (g.measureText(name).width > C - 22 && fs > 18) { fs -= 2; g.font = 'bold ' + fs + 'px "Noto Kufi Arabic","Noto Sans Arabic",sans-serif'; }
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(name, x + C / 2, y + C / 2);
+    g.fillStyle = 'rgba(255,255,255,0.10)';
+    g.fillRect(x + 8, y + 8, C - 16, 6);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  t.anisotropy = 4;
+  return t;
+}
+function makeShutterTexture() {
+  const W = 64, H = 64;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#9aa0a2'; g.fillRect(0, 0, W, H);
+  for (let y = 0; y < H; y += 4) {
+    g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(0, y, W, 2);
+    g.fillStyle = 'rgba(255,255,255,0.20)'; g.fillRect(0, y + 2, W, 1);
+  }
+  for (let i = 0; i < 40; i++) {
+    g.fillStyle = 'rgba(90,60,30,' + (0.05 + Math.random() * 0.12) + ')';
+    g.fillRect(Math.random() * W, Math.random() * H, 2 + Math.random() * 6, 2 + Math.random() * 8);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+function makeAwningTexture() {
+  const W = 64, H = 32;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 8; i++) {
+    g.fillStyle = i % 2 ? '#e8e2d4' : '#c8b8a0';
+    g.fillRect(i * (W / 8), 0, W / 8, H);
+  }
+  for (let i = 0; i < 60; i++) {
+    g.fillStyle = 'rgba(120,90,50,' + (0.06 + Math.random() * 0.10) + ')';
+    g.fillRect(Math.random() * W, Math.random() * H, 3, 2);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+const signAtlas = makeSignAtlas();
+const shutterTex = makeShutterTexture();
+const awningTex = makeAwningTexture();
+const signMat = new THREE.MeshLambertMaterial({ map: signAtlas, vertexColors: true, side: THREE.DoubleSide });
+const shutterMat = new THREE.MeshLambertMaterial({ map: shutterTex, vertexColors: true, side: THREE.DoubleSide });
+const awningMat = new THREE.MeshLambertMaterial({ map: awningTex, vertexColors: true, side: THREE.DoubleSide });
+const acMat = new THREE.MeshLambertMaterial({ color: 0xcfcac0 });
+const carBodyMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const poleMat = new THREE.MeshLambertMaterial({ color: 0x6e6a62 });
+const wireMat = new THREE.LineBasicMaterial({ color: 0x22201d });
 const windowTex = makeWallTexture();
 const asphaltTex = makeNoiseTexture('#8c8880', 0.14, 64);
 const sandTex = makeNoiseTexture('#c9b394', 0.12, 128);
@@ -177,6 +254,66 @@ const LINE = new THREE.Color(0xe6d7a0);
 // ---------------------------------------------------------------- tiles
 const tiles = new Map();
 const loading = new Set();
+const RG = new Map();   // road sample points, shared by every tile
+
+const C_DARK = new THREE.Color(0x241f19);
+const C_WHITE = new THREE.Color(0xffffff);
+const C_SHUT = new THREE.Color(0xffffff);
+const KERB_FACE = 0xb3a488;
+
+// vertical quad from (a,y0)-(b,y0)-(b,y1)-(a,y1)
+function vquad(P, C, U, ax, az, bx, bz, y0, y1, col, u0, v0, u1, v1) {
+  P.push(ax, y0, az, bx, y0, bz, bx, y1, bz);
+  P.push(ax, y0, az, bx, y1, bz, ax, y1, az);
+  U.push(u0, v0, u1, v0, u1, v1);
+  U.push(u0, v0, u1, v1, u0, v1);
+  for (let k = 0; k < 6; k++) C.push(col.r, col.g, col.b);
+}
+// awning: quad from the wall at yIn sloping out to yOut at `depth` along (nx,nz)
+function slantQuad(P, C, U, ax, az, bx, bz, nx, nz, yIn, yOut, depth, col, u0, v0, u1, v1) {
+  const ax2 = ax + nx * depth, az2 = az + nz * depth;
+  const bx2 = bx + nx * depth, bz2 = bz + nz * depth;
+  P.push(ax, yIn, az, bx, yIn, bz, bx2, yOut, bz2);
+  P.push(ax, yIn, az, bx2, yOut, bz2, ax2, yOut, az2);
+  U.push(u0, v1, u1, v1, u1, v0);
+  U.push(u0, v1, u1, v0, u0, v0);
+  for (let k = 0; k < 6; k++) C.push(col.r, col.g, col.b);
+}
+// axis-aligned-ish box given centre, half sizes, yaw-free (for balconies)
+function boxFaces(P, C, U, cx, cz, hx, hz, y0, y1, col) {
+  vquad(P, C, U, cx - hx, cz - hz, cx + hx, cz - hz, y0, y1, col, 0.5, 0.1, 0.9, 0.4);
+  vquad(P, C, U, cx + hx, cz - hz, cx + hx, cz + hz, y0, y1, col, 0.5, 0.1, 0.9, 0.4);
+  vquad(P, C, U, cx + hx, cz + hz, cx - hx, cz + hz, y0, y1, col, 0.5, 0.1, 0.9, 0.4);
+  vquad(P, C, U, cx - hx, cz + hz, cx - hx, cz - hz, y0, y1, col, 0.5, 0.1, 0.9, 0.4);
+  P.push(cx - hx, y1, cz - hz, cx + hx, y1, cz - hz, cx + hx, y1, cz + hz);
+  P.push(cx - hx, y1, cz - hz, cx + hx, y1, cz + hz, cx - hx, y1, cz + hz);
+  for (let k = 0; k < 6; k++) C.push(col.r, col.g, col.b);
+  for (let k = 0; k < 6; k++) U.push(0.5, 0.05);
+}
+
+// raised pavement with a real kerb face, both sides of the carriageway
+function pavement(pos, col, pts, halfRoad, width, yTop, topColor, faceColor) {
+  const top = new THREE.Color(topColor), face = new THREE.Color(faceColor);
+  for (let side = -1; side <= 1; side += 2) {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const x1 = pts[i][0], z1 = pts[i][1], x2 = pts[i + 1][0], z2 = pts[i + 1][1];
+      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+      if (len < 0.05) continue;
+      const nx = -dz / len, nz = dx / len;
+      const i0 = halfRoad, i1 = halfRoad + width;
+      const ax1 = x1 + nx * side * i0, az1 = z1 + nz * side * i0;
+      const ax2 = x2 + nx * side * i0, az2 = z2 + nz * side * i0;
+      const bx1 = x1 + nx * side * i1, bz1 = z1 + nz * side * i1;
+      const bx2 = x2 + nx * side * i1, bz2 = z2 + nz * side * i1;
+      pos.push(ax1, yTop, az1, bx1, yTop, bz1, bx2, yTop, bz2);
+      pos.push(ax1, yTop, az1, bx2, yTop, bz2, ax2, yTop, az2);
+      for (let k = 0; k < 6; k++) col.push(top.r, top.g, top.b);
+      pos.push(ax1, 0, az1, ax2, 0, az2, ax2, yTop, az2);
+      pos.push(ax1, 0, az1, ax2, yTop, az2, ax1, yTop, az1);
+      for (let k = 0; k < 6; k++) col.push(face.r, face.g, face.b);
+    }
+  }
+}
 
 function ribbon(pos, col, pts, width, color, y) {
   const hw = width / 2;
@@ -199,7 +336,7 @@ function ribbon(pos, col, pts, width, color, y) {
   }
 }
 
-const PALETTE = [0xede4d3, 0xe4d8c2, 0xc9b394, 0xede4d3, 0xc08a45, 0xe0d3bd, 0xc9b394];
+const PALETTE = [0xede4d3, 0xe8d8a8, 0xd8b3a0, 0xc9b394, 0xc08a45, 0x9fb3ae, 0x9fb0c4, 0xe4d8c2, 0xede4d3, 0xd8b3a0];
 
 function prism(pos, col, uv, pts, h, base, seed) {
   const n = pts.length;
@@ -210,12 +347,12 @@ function prism(pos, col, uv, pts, h, base, seed) {
     const shade = 0.78 + 0.22 * Math.abs(Math.cos(i * 1.9 + seed));
     const c = new THREE.Color(base).multiplyScalar(shade);
     const segLen = Math.hypot(x2 - x1, z2 - z1);
-    const u0 = 0, u1 = Math.max(0.6, segLen / 7);
-    const v1 = Math.max(0.85, h / 9.5);
+    const u0 = 0, u1 = Math.max(0.6, segLen / 4.2);
+    const storeys = Math.max(1, Math.round(h / 3.0));
     pos.push(x1, 0, z1, x2, 0, z2, x2, h, z2);
     pos.push(x1, 0, z1, x2, h, z2, x1, h, z1);
-    uv.push(u0, 1, u1, 1, u1, 1 - v1);
-    uv.push(u0, 1, u1, 1 - v1, u0, 1 - v1);
+    uv.push(u0, 0, u1, 0, u1, storeys);
+    uv.push(u0, 0, u1, storeys, u0, storeys);
     for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b);
   }
   // parapet (سور السطح): the pack's single biggest Khartoum cue, on low buildings only
@@ -243,8 +380,8 @@ function prism(pos, col, uv, pts, h, base, seed) {
 
 function hash2(x, z) {
   let h = (x * 374761393 + z * 668265263) | 0;
-  h = (h ^ (h >> 13)) * 1274126177 | 0;
-  return ((h ^ (h >> 16)) >>> 0) / 4294967295;
+  h = (h ^ (h >>> 13)) * 1274126177 | 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
 
 let LM_CLEAR = [];
@@ -279,7 +416,7 @@ function buildTile(tx, tz, data) {
     const pts = [];
     for (let i = 0; i < flat.length; i += 2) pts.push([ox + flat[i], oz + flat[i + 1]]);
     all.push({ p: pts, c: cls });
-    if (PAVED.has(cls)) ribbon(rp, rc, pts, w + 4.2, KERB, 0.035);
+    if (PAVED.has(cls)) pavement(rp, rc, pts, w / 2, 2.1, 0.14, KERB, KERB_FACE);
     ribbon(rp, rc, pts, w, ASPHALT[cls] || ASPHALT.other, 0.06);
     if (LINED.has(cls)) ribbon(rp, rc, pts, 0.4, LINE, 0.075);
     if (r[1]) named.push({ n: r[1], p: pts });
@@ -292,6 +429,58 @@ function buildTile(tx, tz, data) {
     geo.computeBoundingSphere();
     const rm = new THREE.Mesh(geo, roadMat); rm.receiveShadow = true; g.add(rm);
   }
+
+  // road proximity grid: shared by every tile (roads cross tile borders, so a
+  // building's street can live in a neighbour's data)
+  for (const rr of all) {
+    const p = rr.p;
+    for (let i = 0; i + 1 < p.length; i++) {
+      const x1 = p[i][0], z1 = p[i][1], x2 = p[i + 1][0], z2 = p[i + 1][1];
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      const steps = Math.max(1, Math.round(len / 7));
+      for (let k = 0; k <= steps; k++) {
+        const x = x1 + (x2 - x1) * k / steps, z = z1 + (z2 - z1) * k / steps;
+        const key = Math.floor(x / 28) + ',' + Math.floor(z / 28);
+        let a = RG.get(key); if (!a) { a = []; RG.set(key, a); }
+        a.push(x, z);
+      }
+    }
+  }
+  function nearestRoad(x, z, maxD, win) {
+    const cx = Math.floor(x / 28), cz = Math.floor(z / 28);
+    const W = win || 2;
+    let best = maxD * maxD, bx = 0, bz = 0, found = false;
+    for (let i = -W; i <= W; i++) for (let j = -W; j <= W; j++) {
+      const a = RG.get((cx + i) + ',' + (cz + j)); if (!a) continue;
+      for (let k = 0; k < a.length; k += 2) {
+        const dx = a[k] - x, dz = a[k + 1] - z, d = dx * dx + dz * dz;
+        if (d < best) { best = d; bx = a[k]; bz = a[k + 1]; found = true; }
+      }
+    }
+    return found ? [bx, bz, Math.sqrt(best)] : null;
+  }
+  // nearest road point must lie in the edge's outward direction, otherwise the edge
+  // faces a courtyard or the inside of the block
+  function facesRoad(x, z, nx, nz, maxD) {
+    const cx = Math.floor(x / 28), cz = Math.floor(z / 28);
+    let best = maxD * maxD, bx = 0, bz = 0, found = false;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const a = RG.get((cx + i) + ',' + (cz + j)); if (!a) continue;
+      for (let k = 0; k < a.length; k += 2) {
+        const dx = a[k] - x, dz = a[k + 1] - z, d = dx * dx + dz * dz;
+        if (d < best) { best = d; bx = dx; bz = dz; found = true; }
+      }
+    }
+    if (!found) return false;
+    const d = Math.sqrt(best);
+    if (d < 0.5) return true;
+    return (bx / d) * nx + (bz / d) * nz > 0.45;
+  }
+  const sp = [], sc = [], su = [];      // signs
+  const hp = [], hc = [], hu = [];      // shutters
+  const ap = [], ac2 = [], au = [];     // awnings
+  const acSpots = [], carSpots = [], poleSpots = [];
+  const AWN_TINT = [0xd8cfc0, 0xc2b09a, 0xa8b6a8, 0xe0d4b8, 0xb8a898];
 
   const bp = [], bc = [], bu = [];
   for (const b of data.b) {
@@ -306,13 +495,98 @@ function buildTile(tx, tz, data) {
       if (z < minz) minz = z; if (z > maxz) maxz = z;
     }
     if (pts.length < 3) continue;
+    {
+      const simp = [];
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[(i - 1 + pts.length) % pts.length], b = pts[i], c = pts[(i + 1) % pts.length];
+        const vx = c[0] - a[0], vz = c[1] - a[1], L = Math.hypot(vx, vz);
+        if (L < 0.01) continue;
+        const off = Math.abs((b[0] - a[0]) * vz - (b[1] - a[1]) * vx) / L;
+        if (off > 0.7) simp.push(b);
+      }
+      if (simp.length >= 3 && simp.length < pts.length) { pts.length = 0; for (const q of simp) pts.push(q); }
+    }
     if (LM_CLEAR.length && inLandmarkZone((minx + maxx) / 2, (minz + maxz) / 2)) continue;
     const r = hash2(Math.round(minx * 0.5), Math.round(minz * 0.5));
     const big = (maxx - minx) * (maxz - minz) > 450;
-    let h = lv > 0 ? Math.min(lv * 3.1, 55) : 3.0 + r * 3.6;
-    if (big && lv === 0) h *= 1.5;
+    let h;
+    if (lv > 0) h = Math.min(lv * 3.1, 55);
+    else {
+      const hr = hash2(Math.round(minx * 0.31), Math.round(maxz * 0.37));
+      h = hr < 0.40 ? 3.1 : (hr < 0.72 ? 6.2 : (hr < 0.92 ? 9.3 : 12.4));
+      if (big) h = Math.max(h, 6.2);
+    }
     const base = PALETTE[Math.floor(r * PALETTE.length) % PALETTE.length];
     prism(bp, bc, bu, pts, h, base, r * 6.28);
+    // ---- street-facing ground floor: shops, shutters, Arabic signs, awnings
+    const cx0 = (minx + maxx) / 2, cz0 = (minz + maxz) / 2;
+    // the edge closest to the road that serves this building always gets a shopfront,
+    // so a building beside a street never shows a blank ground floor
+    let shopEdge = -1;
+    const nr = nearestRoad(cx0, cz0, 70) || nearestRoad(cx0, cz0, 230, 9);
+    if (nr) {
+      let bd = 1e9;
+      for (let i = 0; i < pts.length; i++) {
+        const x1 = pts[i][0], z1 = pts[i][1];
+        const x2 = pts[(i + 1) % pts.length][0], z2 = pts[(i + 1) % pts.length][1];
+        if (Math.hypot(x2 - x1, z2 - z1) < 3) continue;
+        const d = Math.hypot((x1 + x2) / 2 - nr[0], (z1 + z2) / 2 - nr[1]);
+        if (d < bd) { bd = d; shopEdge = i; }
+      }
+    }
+    for (let i = 0; i < pts.length; i++) {
+      const x1 = pts[i][0], z1 = pts[i][1];
+      const x2 = pts[(i + 1) % pts.length][0], z2 = pts[(i + 1) % pts.length][1];
+      const ex = x2 - x1, ez = z2 - z1, EL = Math.hypot(ex, ez);
+      if (EL < 3) continue;
+      let nx = ez / EL, nz = -ex / EL;
+      const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
+      if ((mx - cx0) * nx + (mz - cz0) * nz < 0) { nx = -nx; nz = -nz; }
+      if (i !== shopEdge && !facesRoad(mx, mz, nx, nz, 45)) continue;
+      const nShops = Math.max(1, Math.round(EL / 5));
+      for (let q = 0; q < nShops; q++) {
+        const t0 = q / nShops, t1 = (q + 1) / nShops;
+        const ax = x1 + ex * t0, az = z1 + ez * t0;
+        const bx = x1 + ex * t1, bz = z1 + ez * t1;
+        const hh = hash2(Math.round(ax * 2.1), Math.round(az * 2.3));
+        if (hh < 0.22) continue;
+        vquad(bp, bc, bu, ax + nx * 0.03, az + nz * 0.03, bx + nx * 0.03, bz + nz * 0.03, 0.10, 2.58, C_DARK, 0.02, 0.02, 0.9, 0.9);
+        if (hh > 0.28) {
+          const stop = hh > 0.64 ? 2.55 : (1.05 + hh * 1.7);
+          vquad(hp, hc, hu, ax + nx * 0.06, az + nz * 0.06, bx + nx * 0.06, bz + nz * 0.06, 0.10, stop, C_SHUT, 0, 0, Math.max(1, (t1 - t0) * EL / 1.3), 1);
+        }
+        const cell = Math.floor(hash2(Math.round(ax * 3.1), Math.round(bz * 3.3)) * 64) % 64;
+        const row = cell >> 3;
+        const cu0 = (cell % 8) / 8, cu1 = cu0 + 0.125;
+        const cv0 = 1 - (row + 1) / 8, cv1 = 1 - row / 8;
+        // sign read from the street: u runs from b to a
+        vquad(sp, sc, su, bx + nx * 0.10, bz + nz * 0.10, ax + nx * 0.10, az + nz * 0.10, 2.62, 3.44, C_WHITE, cu0, cv0, cu1, cv1);
+        if (hh > 0.5) {
+          const tint = new THREE.Color(AWN_TINT[Math.floor(hh * 97) % AWN_TINT.length]);
+          slantQuad(ap, ac2, au, ax, az, bx, bz, nx, nz, 2.60, 2.28, 1.45, tint, 0, 0, Math.max(1, (t1 - t0) * EL / 2.2), 1);
+        }
+      }
+      // balcony on taller buildings
+      if (h >= 8 && EL >= 4) {
+        const bw = Math.min(EL * 0.5, 4.2);
+        const bcx = mx + nx * 0.6, bcz = mz + nz * 0.6;
+        const bcol = new THREE.Color(base).multiplyScalar(0.92);
+        boxFaces(bp, bc, bu, bcx, bcz, bw / 2, 0.65, 3.55, 3.72, bcol);
+        const rail = new THREE.Color(0x8d8b84);
+        vquad(bp, bc, bu, bcx - nx * 0.62 - ez / EL * bw / 2, bcz - nz * 0.62 - ex / EL * bw / 2,
+          bcx - nx * 0.62 + ez / EL * bw / 2, bcz - nz * 0.62 + ex / EL * bw / 2, 3.72, 4.42, rail, 0.5, 0.1, 0.5, 0.3);
+      }
+      // AC units and kerbside clutter
+      if (acSpots.length < 60 && hash2(Math.round(mx * 1.3), Math.round(mz * 1.7)) > 0.72) {
+        acSpots.push([mx + nx * 0.35, 3.9 + hash2(Math.round(mx), Math.round(mz)) * 3, mz + nz * 0.35, Math.atan2(nx, nz)]);
+      }
+      if (hash2(Math.round(mx * 0.9), Math.round(mz * 1.1)) > 0.80 && carSpots.length < 14) {
+        carSpots.push([mx + nx * 2.9, mz + nz * 2.9, Math.atan2(ex, ez)]);
+      }
+      if (hash2(Math.round(mx * 0.7), Math.round(mz * 0.8)) > 0.84 && poleSpots.length < 12) {
+        poleSpots.push([mx + nx * 3.3, mz + nz * 3.3]);
+      }
+    }
     aabb.push(minx, minz, maxx, maxz);
     const k = Math.floor(minx / 96) + ',' + Math.floor(minz / 96);
     let arr = grid.get(k);
@@ -327,6 +601,79 @@ function buildTile(tx, tz, data) {
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
     const bm = new THREE.Mesh(geo, bldMat); bm.castShadow = true; bm.receiveShadow = true; g.add(bm);
+  }
+  function addSet(P, C, U, mat, shadow) {
+    if (!P.length) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, mat);
+    m.userData.kind = mat === signMat ? 'sign' : (mat === shutterMat ? 'shutter' : 'awning');
+    m.receiveShadow = true; m.castShadow = !!shadow; g.add(m);
+  }
+  addSet(sp, sc, su, signMat, false);
+  addSet(hp, hc, hu, shutterMat, false);
+  addSet(ap, ac2, au, awningMat, true);
+  if (acSpots.length) {
+    const acGeo = new THREE.BoxGeometry(0.86, 0.56, 0.48);
+    const aI = new THREE.InstancedMesh(acGeo, acMat, acSpots.length);
+    const mq = new THREE.Quaternion(), me = new THREE.Euler(), mv = new THREE.Vector3(), ms = new THREE.Vector3(1, 1, 1);
+    acSpots.forEach((a, i) => {
+      me.set(0, a[3], 0); mq.setFromEuler(me); mv.set(a[0], a[1], a[2]);
+      const mm2 = new THREE.Matrix4().compose(mv, mq, ms);
+      aI.setMatrixAt(i, mm2);
+    });
+    aI.instanceMatrix.needsUpdate = true; aI.castShadow = true;
+    g.add(aI);
+  }
+  if (carSpots.length) {
+    const bodyGeo = new THREE.BoxGeometry(1.75, 0.85, 4.1);
+    const cabGeo = new THREE.BoxGeometry(1.6, 0.62, 2.1);
+    const bI = new THREE.InstancedMesh(bodyGeo, carBodyMat, carSpots.length);
+    const cI = new THREE.InstancedMesh(cabGeo, carBodyMat, carSpots.length);
+    const CAR_COL = [0xe8e2d4, 0x9a3b32, 0x2f4c6a, 0xd8c9a0, 0x3f4a3f, 0x8c8f92, 0xb0762f];
+    const mq = new THREE.Quaternion(), me = new THREE.Euler(), mv = new THREE.Vector3(), ms = new THREE.Vector3(1, 1, 1);
+    carSpots.forEach((c, i) => {
+      me.set(0, c[2], 0); mq.setFromEuler(me);
+      mv.set(c[0], 0.62, c[1]);
+      bI.setMatrixAt(i, new THREE.Matrix4().compose(mv, mq, ms));
+      bI.setColorAt(i, new THREE.Color(CAR_COL[i % CAR_COL.length]));
+      mv.set(c[0], 1.32, c[1] - Math.cos(c[2]) * 0.25);
+      cI.setMatrixAt(i, new THREE.Matrix4().compose(mv, mq, ms));
+      cI.setColorAt(i, new THREE.Color(CAR_COL[i % CAR_COL.length]).multiplyScalar(0.85));
+    });
+    bI.instanceMatrix.needsUpdate = true; cI.instanceMatrix.needsUpdate = true;
+    if (bI.instanceColor) bI.instanceColor.needsUpdate = true;
+    if (cI.instanceColor) cI.instanceColor.needsUpdate = true;
+    bI.castShadow = true; cI.castShadow = true;
+    g.add(bI); g.add(cI);
+  }
+  if (poleSpots.length) {
+    const poleGeo = new THREE.CylinderGeometry(0.1, 0.13, 7.4, 5);
+    const pI = new THREE.InstancedMesh(poleGeo, poleMat, poleSpots.length);
+    poleSpots.forEach((p2, i) => pI.setMatrixAt(i, new THREE.Matrix4().makeTranslation(p2[0], 3.7, p2[1])));
+    pI.instanceMatrix.needsUpdate = true; pI.castShadow = true;
+    g.add(pI);
+    const wp = [];
+    for (let i = 0; i + 1 < poleSpots.length; i++) {
+      const a2 = poleSpots[i], b2 = poleSpots[i + 1];
+      const d = Math.hypot(b2[0] - a2[0], b2[1] - a2[1]);
+      if (d > 45) continue;
+      for (let k = 0; k < 4; k++) {
+        const t0 = k / 4, t1 = (k + 1) / 4;
+        const sag = (t) => 7.1 - 0.55 * Math.sin(Math.PI * t);
+        wp.push(a2[0] + (b2[0] - a2[0]) * t0, sag(t0), a2[1] + (b2[1] - a2[1]) * t0);
+        wp.push(a2[0] + (b2[0] - a2[0]) * t1, sag(t1), a2[1] + (b2[1] - a2[1]) * t1);
+      }
+    }
+    if (wp.length) {
+      const wg = new THREE.BufferGeometry();
+      wg.setAttribute('position', new THREE.Float32BufferAttribute(wp, 3));
+      g.add(new THREE.LineSegments(wg, wireMat));
+    }
   }
 
   // rooftop clutter: tanks and bulkheads break the cardboard skyline
@@ -446,6 +793,17 @@ function buildTile(tx, tz, data) {
     const pts = [];
     for (let i = 0; i < w.length; i += 2) pts.push([ox + w[i], oz + w[i + 1]]);
     if (pts.length < 3) continue;
+    {
+      const simp = [];
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[(i - 1 + pts.length) % pts.length], b = pts[i], c = pts[(i + 1) % pts.length];
+        const vx = c[0] - a[0], vz = c[1] - a[1], L = Math.hypot(vx, vz);
+        if (L < 0.01) continue;
+        const off = Math.abs((b[0] - a[0]) * vz - (b[1] - a[1]) * vx) / L;
+        if (off > 0.7) simp.push(b);
+      }
+      if (simp.length >= 3 && simp.length < pts.length) { pts.length = 0; for (const q of simp) pts.push(q); }
+    }
     water.push(pts);
     const contour = pts.map((p) => new THREE.Vector2(p[0], p[1]));
     let faces = [];
@@ -500,10 +858,13 @@ function updateStreaming(cx, cz) {
   const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
   const ahead = Math.floor((cx + fx * 900) / TILE) + '_' + Math.floor((cz + fz * 900) / TILE);
   if (EXIST.has(ahead)) want.add(ahead);
-  for (const k of want) {
+  // farthest tiles first, so the tile under the car is built last and can see every
+  // neighbour's roads in the shared proximity grid
+  const order = [...want].map((k) => {
     const p = k.split('_').map(Number);
-    loadTile(p[0], p[1]);
-  }
+    return { k, p, d: Math.hypot((p[0] + 0.5) * TILE - cx, (p[1] + 0.5) * TILE - cz) };
+  }).sort((a, b) => b.d - a.d);
+  for (const o of order) loadTile(o.p[0], o.p[1]);
   if (tiles.size > MAX_TILES) {
     const list = [...tiles.entries()].sort((p, q) => {
       const d1 = Math.hypot(p[1].tx * TILE + 512 - cx, p[1].tz * TILE + 512 - cz);
