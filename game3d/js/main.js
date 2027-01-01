@@ -1080,7 +1080,7 @@ function buildTile(tx, tz, data) {
   }
 
   scene.add(g);
-  const props = g.children.filter((o) => o.isInstancedMesh);
+  const props = g.children.filter((o) => o.isInstancedMesh || (o.isMesh && o.userData && o.userData.kind === 'awning'));
   tiles.set(tx + '_' + tz, { group: g, aabb, grid, water, named, all, tx, tz, props, propsOn: true, builtAt: [car.pos.x, car.pos.y] });
 }
 
@@ -1119,12 +1119,12 @@ async function loadTile(tx, tz) {
   loading.add(key);
   try {
     const data = await getJSON(CITY === 'khartoum' ? `./data/tiles/${key}.json.gz` : `./data/${CITY}/tiles/${key}.json.gz`);
-    if (!tiles.has(key)) buildTile(tx, tz, data);
+    if (!tiles.has(key)) { buildTile(tx, tz, data); updatePropLod(car.pos.x, car.pos.y); }
   } catch (e) { /* tile missing: fine */ }
   loading.delete(key);
 }
 
-const PROP_RANGE = 430;
+const PROP_RANGE = 380;
 function updatePropLod(cx, cz) {
   for (const t of tiles.values()) {
     if (!t.props || !t.props.length) continue;
@@ -2364,6 +2364,101 @@ function stepPeds(dt, tNow) {
   pedMesh.instanceMatrix.needsUpdate = true;
 }
 
+
+// ---------------------------------------------------------------- dust
+// Two instanced billboard pools: grit off the rear wheels, and a few motes in the
+// air. Two draw calls for the whole street.
+const PUFF_N = 18, MOTE_N = 22;
+const puffs = [], motes = [];
+let puffMesh = null, moteMesh = null, dustReady = false;
+
+function softDot() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(32, 32, 1, 32, 32, 31);
+  grd.addColorStop(0, 'rgba(255,255,255,0.85)');
+  grd.addColorStop(0.45, 'rgba(255,255,255,0.35)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+function initDust() {
+  const tex = softDot();
+  const mk = (n, opacity, colour) => {
+    const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity, color: colour, fog: true }), n);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.frustumCulled = false;
+    scene.add(m);
+    return m;
+  };
+  puffMesh = mk(PUFF_N, 0.27, 0xd9c9ac);
+  moteMesh = mk(MOTE_N, 0.13, 0xe6d6b8);
+  for (let i = 0; i < PUFF_N; i++) { puffs.push({ life: 0 }); _tm.makeScale(0, 0, 0); puffMesh.setMatrixAt(i, _tm); }
+  for (let i = 0; i < MOTE_N; i++) {
+    motes.push({ x: 0, y: 0, z: 0, s: 0, ph: Math.random() * 6.28 });
+  }
+  dustReady = true;
+}
+
+function stepDust(dt, tNow) {
+  if (!dustReady) return;
+  const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+  const sp = Math.abs(car.v);
+  const q = camera.quaternion;
+  // spawn off the rear wheels when the car is actually moving
+  for (let i = 0; i < PUFF_N; i++) {
+    const pf = puffs[i];
+    if (pf.life <= 0) {
+      if (sp > 4.5 && Math.random() < Math.min(0.5, sp / 40)) {
+        const side = Math.random() < 0.5 ? -0.62 : 0.62;
+        pf.x = car.pos.x - fx * 0.7 - fz * side;
+        pf.z = car.pos.y - fz * 0.7 + fx * side;
+        pf.y = 0.12;
+        pf.vx = -fx * sp * 0.25 + (Math.random() - 0.5) * 0.6;
+        pf.vz = -fz * sp * 0.25 + (Math.random() - 0.5) * 0.6;
+        pf.vy = 0.35 + Math.random() * 0.4;
+        pf.life = 0.9 + Math.random() * 0.5;
+        pf.age = 0;
+      }
+    }
+    if (pf.life > 0) {
+      pf.age += dt; pf.life -= dt;
+      pf.x += pf.vx * dt; pf.y += pf.vy * dt; pf.z += pf.vz * dt;
+      const k = Math.max(0, pf.life / 1.2);
+      const sc = (0.7 + pf.age * 2.4) * (0.35 + k * 0.65);
+      _tp.set(pf.x, pf.y, pf.z); _tsc.set(sc, sc, sc);
+      _tm.compose(_tp, q, _tsc); puffMesh.setMatrixAt(i, _tm);
+    } else {
+      _tm.makeScale(0, 0, 0); puffMesh.setMatrixAt(i, _tm);
+    }
+  }
+  puffMesh.instanceMatrix.needsUpdate = true;
+
+  // motes: slow drift, kept in a box around the car
+  for (let i = 0; i < MOTE_N; i++) {
+    const mo = motes[i];
+    if (mo.s === 0) {
+      mo.x = car.pos.x + (Math.random() - 0.5) * 70;
+      mo.z = car.pos.y + (Math.random() - 0.5) * 70;
+      mo.y = 0.6 + Math.random() * 3.4;
+      mo.s = 0.06 + Math.random() * 0.10;
+    }
+    mo.y += Math.sin(tNow * 0.6 + mo.ph) * 0.05 * dt * 6;
+    mo.x += 0.25 * dt; mo.z += 0.12 * dt;
+    if (Math.hypot(mo.x - car.pos.x, mo.z - car.pos.y) > 45) {
+      mo.x = car.pos.x + (Math.random() - 0.5) * 70;
+      mo.z = car.pos.y + (Math.random() - 0.5) * 70;
+      mo.y = 0.6 + Math.random() * 3.4;
+    }
+    _tp.set(mo.x, mo.y, mo.z); _tsc.set(mo.s, mo.s, mo.s);
+    _tm.compose(_tp, q, _tsc); moteMesh.setMatrixAt(i, _tm);
+  }
+  moteMesh.instanceMatrix.needsUpdate = true;
+}
+
 function drawMinimap() {
   const S = 184, R = 340;
   mm.clearRect(0, 0, S, S);
@@ -2546,7 +2641,7 @@ async function boot() {
   go.disabled = false;
   go.innerHTML = ICONS.play + '<span>يلا نمشي</span>';
   go.setAttribute('aria-label', 'ابدأ السواقة');
-  go.onclick = () => { $('#start').style.display = 'none'; running = true; initTraffic(); initPeds(); };
+  go.onclick = () => { $('#start').style.display = 'none'; running = true; initTraffic(); initPeds(); initDust(); };
 
   updateStreaming(car.pos.x, car.pos.y);
   window.__g = {
@@ -2657,6 +2752,7 @@ function frame(now) {
   if (running && !frozen) { stepCar(dt); updateStreaming(car.pos.x, car.pos.y); }
   stepTraffic(dt);
   stepPeds(dt, now / 1000);
+  stepDust(dt, now / 1000);
   propT += dt; if (propT > 0.4) { propT = 0; updatePropLod(car.pos.x, car.pos.y); }
   stepDebris(dt);
   stepFlash();
