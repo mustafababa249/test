@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#1b1a17">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230B1A1F'/%3E%3Cpath d='M6 21h20l-3-7H9z' fill='%23E07A2E'/%3E%3Ccircle cx='11' cy='23' r='2.4' fill='%23F2E9DA'/%3E%3Ccircle cx='21' cy='23' r='2.4' fill='%23F2E9DA'/%3E%3C/svg%3E">
 <title>دَرْب النيل — سواقة في شوارع الخرطوم</title>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -13,13 +14,19 @@
   .hud{position:fixed;inset:0;pointer-events:none;z-index:5}
 
   /* ---------- HUD (landscape first) ---------- */
-  #speed{position:absolute;top:calc(10px + env(safe-area-inset-top));left:12px;text-align:center;
-    background:rgba(20,18,15,.58);border:1px solid rgba(240,225,190,.2);border-radius:12px;padding:4px 11px}
-  #speed b{font-size:24px;font-weight:800;display:block;line-height:1;font-variant-numeric:tabular-nums}
-  #speed span{font-size:10px;opacity:.7}
-  #street{position:absolute;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
-    max-width:40vw;background:rgba(20,18,15,.58);border:1px solid rgba(240,225,190,.2);border-radius:11px;
-    padding:5px 13px;font-size:14px;font-weight:600;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #speed{position:absolute;top:calc(9px + env(safe-area-inset-top));left:10px;text-align:center;
+    background:rgba(16,14,12,.66);border:1px solid rgba(240,225,190,.22);border-radius:12px;padding:3px 10px 4px}
+  #speed b{font-size:31px;font-weight:800;display:block;line-height:1;font-variant-numeric:tabular-nums;
+    text-shadow:0 2px 8px rgba(0,0,0,.5)}
+  #speed span{font-size:10px;opacity:.75;letter-spacing:.5px}
+  #street{position:absolute;top:calc(9px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+    max-width:38vw;background:rgba(16,14,12,.66);border:1px solid rgba(240,225,190,.2);border-radius:11px;
+    padding:5px 14px;font-size:15px;font-weight:700;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #turn{position:absolute;top:calc(46px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+    display:flex;align-items:center;gap:6px;background:rgba(16,14,12,.62);border:1px solid rgba(240,225,190,.18);
+    border-radius:20px;padding:3px 11px;font-size:13px;font-weight:700;color:#f0c464;white-space:nowrap}
+  #turn svg{width:15px;height:15px;transition:transform .25s ease-out}
+  #turn.straight{color:#cfd8c9}
   #street small{display:block;font-size:9px;opacity:.6;font-weight:400}
   #lm{position:absolute;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
     max-width:60vw;background:rgba(214,166,74,.94);color:#221a0c;border-radius:9px;padding:5px 13px;
@@ -28,7 +35,7 @@
   #tod{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;pointer-events:auto;
     background:rgba(20,18,15,.58);border:1px solid rgba(240,225,190,.24);border-radius:11px;padding:6px 12px;
     font-size:12px;font-weight:700}
-  #map{position:absolute;top:calc(74px + env(safe-area-inset-top));left:12px;width:78px;height:78px;
+  #map{position:absolute;top:calc(76px + env(safe-area-inset-top));left:10px;width:86px;height:86px;
     border-radius:50%;border:2px solid rgba(240,225,190,.28);background:rgba(18,16,13,.55);overflow:hidden}
   #map canvas{width:100%;height:100%}
   #credit{position:fixed;bottom:calc(2px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
@@ -36,19 +43,19 @@
 
   /* ---------- controls ---------- */
   #wheelZone{position:fixed;left:0;bottom:0;width:34%;height:62%;z-index:6;pointer-events:auto;touch-action:none}
-  #wheel{position:fixed;left:calc(14px + env(safe-area-inset-left));bottom:calc(12px + env(safe-area-inset-bottom));
-    width:150px;height:150px;z-index:7;pointer-events:none;transition:transform .18s ease-out}
+  #wheel{position:fixed;left:calc(10px + env(safe-area-inset-left));bottom:calc(8px + env(safe-area-inset-bottom));
+    width:122px;height:122px;z-index:7;pointer-events:none;opacity:.92;transition:transform .18s ease-out}
   #wheel.turning{transition:none}
   #wheel svg{width:100%;height:100%;display:block}
   #pedals{direction:ltr;position:fixed;right:calc(10px + env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom));
     display:flex;align-items:flex-end;gap:9px;z-index:6;pointer-events:auto}
-  .pedal{width:78px;height:96px;border-radius:16px;border:1px solid rgba(240,225,190,.28);
+  .pedal{width:66px;height:80px;border-radius:14px;border:1px solid rgba(240,225,190,.28);
     background:rgba(20,18,15,.5);color:#f3ead8;font:700 14px/1.15 inherit;display:flex;align-items:center;
     justify-content:center;text-align:center;transition:transform .05s,background .1s;touch-action:none}
   .pedal small{display:block;font-size:9px;opacity:.65;font-weight:400;margin-top:3px}
   .pedal.on{background:rgba(214,166,74,.9);color:#221a0c;transform:scale(.96)}
-  #gas{height:108px}
-  #hand{width:62px;height:62px;font-size:11px;line-height:1.05;align-self:flex-start}
+  #gas{height:92px}
+  #hand{width:52px;height:52px;font-size:10px;line-height:1.05;align-self:flex-start}
 
   /* ---------- rotate / start ---------- */
   #start{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;
@@ -88,16 +95,17 @@
   @media (orientation: portrait){
     #speed{top:calc(8px + env(safe-area-inset-top));left:8px;padding:3px 9px}
     #speed b{font-size:21px}
-    #street{max-width:46vw;font-size:12px;padding:4px 10px;left:auto;right:8px;transform:none}
+    #street{max-width:52vw;font-size:13px;padding:4px 11px;left:auto;right:8px;transform:none}
+    #turn{top:calc(44px + env(safe-area-inset-top));left:auto;right:8px;transform:none;font-size:12px;padding:2px 9px}
     #tod{top:calc(8px + env(safe-area-inset-top));left:8px;right:auto;transform:translateY(58px);padding:5px 10px;font-size:11px}
     #map{top:calc(60px + env(safe-area-inset-top));right:8px;left:auto;width:66px;height:66px}
     #lm{top:calc(132px + env(safe-area-inset-top));font-size:12px;max-width:80vw}
     #wheelZone{width:48%;height:46%}
-    #wheel{width:126px;height:126px;left:10px;bottom:calc(10px + env(safe-area-inset-bottom))}
+    #wheel{width:104px;height:104px;left:8px;bottom:calc(8px + env(safe-area-inset-bottom))}
     #pedals{gap:7px;right:8px;bottom:calc(10px + env(safe-area-inset-bottom))}
-    .pedal{width:70px;height:84px;font-size:13px}
-    #gas{height:96px}
-    #hand{width:56px;height:56px;font-size:10px}
+    .pedal{width:62px;height:76px;font-size:12px}
+    #gas{height:86px}
+    #hand{width:48px;height:48px;font-size:9px}
     #credit{font-size:7px;max-width:92vw;white-space:normal;line-height:1.3;bottom:calc(1px + env(safe-area-inset-bottom))}
     #start{padding:16px 12px}
     #start h1{font-size:30px}
@@ -123,7 +131,8 @@
 <canvas id="c"></canvas>
 <div class="hud">
   <div id="speed"><b>0</b><span>كم/س</span></div>
-  <div id="street"><small>أنت في</small><span id="stname">—</span></div>
+  <div id="street"><span id="stname">—</span></div>
+  <div id="turn"><svg viewBox="0 0 24 24" id="turnArrow"><path d="M12 20V7M12 7l-5 5M12 7l5 5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="turnTxt">—</span></div>
   <div id="lm"></div>
   <div id="tod">نهار</div>
   <div id="map"><canvas id="mm" width="156" height="156"></canvas></div>
