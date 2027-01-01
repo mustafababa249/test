@@ -112,7 +112,11 @@
     background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 62%,rgba(20,12,4,0.10) 100%);
     mix-blend-mode:multiply}
   #err{position:fixed;inset:auto 12px 12px 12px;z-index:30;background:#3a1414;border:1px solid #7a2a2a;
-    color:#ffd9d9;padding:10px;border-radius:10px;font-size:12px;display:none}
+    color:#ffd9d9;padding:11px 13px;border-radius:11px;font-size:13px;line-height:1.5;display:none;
+    text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+  #err button{margin-top:9px;padding:10px 22px;border-radius:10px;border:0;background:#E07A2E;color:#0B1A1F;
+    font:800 15px/1 inherit}
+  #err button:active{background:#F2A94B}
 </style>
 </head>
 <body>
@@ -145,8 +149,6 @@
 
 <div id="credit">بيانات الشوارع والمباني © مساهمو OpenStreetMap — ODbL</div>
 
-  <p>لفّ التليفون بالعرض عشان تسوق.<br>اللعبة معمولة لشاشة أفقية.</p>
-</div>
 
 <div id="start">
   <div class="menuWrap">
@@ -167,6 +169,85 @@
 </div>
 <div id="vig"></div>
 <div id="err"></div>
-<script type="module" src="./js/main.js"></script>
+<script>
+/* ---- boot: byte-accurate progress, visible failure, retry. no hidden hangs. ---- */
+(function () {
+  var barEl = document.querySelector('#bar i');
+  var goEl = document.querySelector('#go');
+  var errEl = document.querySelector('#err');
+  var pct = 0, stallTimer = null;
+
+  function set(p, msg) {
+    if (p > pct) pct = p;
+    if (pct > 100) pct = 100;
+    barEl.style.width = pct.toFixed(1) + '%';
+    if (msg) goEl.textContent = msg;
+  }
+  function fail(msg) {
+    if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
+    errEl.style.display = 'block';
+    errEl.textContent = '';
+    var t = document.createElement('div');
+    t.textContent = msg;
+    errEl.appendChild(t);
+    var b = document.createElement('button');
+    b.textContent = 'حاول تاني';
+    b.onclick = function () { location.reload(); };
+    errEl.appendChild(b);
+    goEl.disabled = true;
+    goEl.textContent = 'ما اشتغلت';
+    console.error('[boot] ' + msg);
+  }
+  window.__bootSet = set;
+  window.__bootFail = fail;
+  window.__bootPct = function () { return pct; };
+
+  function armStall(what) {
+    if (stallTimer) clearTimeout(stallTimer);
+    stallTimer = setTimeout(function () {
+      fail('التحميل واقف: ' + what + ' — وصلنا ' + Math.round(pct) + '% وبعد داك ما نزل حاجة خلاص. ' +
+           'جرّب نت أحسن أو دوس حاول تاني.');
+    }, 25000);
+  }
+
+  function grab(url, a, b) {
+    return fetch(url, { cache: 'default' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status + ' في ' + url.split('/').pop());
+      var total = parseInt(r.headers.get('content-length') || '0', 10) || 0;
+      if (!r.body || !r.body.getReader) {
+        return r.arrayBuffer().then(function (buf) { set(b, 'بننزّل اللعبة… ' + Math.round(b) + '%'); return buf; });
+      }
+      var reader = r.body.getReader(), got = 0, chunks = [];
+      function pump() {
+        return reader.read().then(function (x) {
+          if (x.done) return new Blob(chunks);
+          chunks.push(x.value);
+          got += x.value.length;
+          armStall(url.split('/').pop());
+          var frac = total ? got / total : Math.min(0.9, got / 700000);
+          var p = a + (b - a) * frac;
+          set(p, 'بننزّل اللعبة… ' + Math.round(p) + '%');
+          return pump();
+        });
+      }
+      return pump();
+    });
+  }
+
+  armStall('بداية التنزيل');
+  set(1, 'بننزّل المحرك… 1%');
+  grab('./vendor/three.module.js', 2, 54).then(function () {
+    set(56, 'بننزّل اللعبة… 56%');
+    return grab('./js/main.js', 56, 62);
+  }).then(function () {
+    if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
+    set(64, 'بنجهّز الشوارع… 64%');
+    return import('./js/main.js');
+  }).catch(function (e) {
+    fail('ما قدرنا ننزّل اللعبة: ' + (e && e.message ? e.message : e) +
+         ' — اتأكد من النت ودوس حاول تاني.');
+  });
+})();
+</script>
 </body>
 </html>

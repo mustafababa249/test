@@ -1071,10 +1071,21 @@ function dropTile(key) {
   tiles.delete(key);
 }
 
+function bootSet(p, msg) {
+  if (window.__bootSet) window.__bootSet(p, msg);
+  else { const b = document.querySelector('#bar i'); if (b) b.style.width = p + '%'; }
+}
+
 async function getJSON(url) {
-  const r = await fetch(url, { cache: 'force-cache' });
-  if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url);
-  if (url.endsWith('.gz') && typeof DecompressionStream !== 'undefined') {
+  const name = url.split('/').pop();
+  let r;
+  try { r = await fetch(url, { cache: 'default' }); }
+  catch (e) { throw new Error('ما وصل ملف ' + name + ' — النت قطع أو الصفحة ما ردّت'); }
+  if (!r.ok) throw new Error('ملف ' + name + ' ما لقيناه (HTTP ' + r.status + ')');
+  if (url.endsWith('.gz')) {
+    if (typeof DecompressionStream === 'undefined')
+      throw new Error('المتصفح ده ما بيفك ضغط الملفات (DecompressionStream) — حدّث المتصفح');
+    if (!r.body || !r.body.pipeThrough) throw new Error('المتصفح ما بيدعم قراية الملف أثناء التنزيل');
     const stream = r.body.pipeThrough(new DecompressionStream('gzip'));
     return JSON.parse(await new Response(stream).text());
   }
@@ -2012,17 +2023,22 @@ function stepHud(dt) {
 
 // ---------------------------------------------------------------- boot
 function showErr(msg) {
+  if (window.__bootFail) { window.__bootFail(msg); return; }
   const e = $('#err'); e.style.display = 'block'; e.textContent = msg;
 }
 
 async function boot() {
+  bootSet(66, 'بنجهّز الشوارع… 66%');
   const meta = await getJSON(CITY === 'khartoum' ? './data/index.json.gz' : `./data/${CITY}/index.json.gz`);
   LAT0 = meta.lat0; LON0 = meta.lon0; MX = meta.mx; MZ = meta.mz;
   CLASSES = meta.classes; WIDTHS = meta.widths;
   for (const t of meta.tiles) EXIST.add(t[0] + '_' + t[1]);
+  bootSet(72, 'بنجهّز الشوارع… 72%');
   try { POIS = await getJSON('./data/poi.json.gz'); } catch (e) { POIS = []; }
+  bootSet(76, 'بنجهّز الشوارع… 76%');
   try { LANDMARKS = CITY === 'khartoum' ? await getJSON('./data/landmarks.json.gz') : []; } catch (e) { LANDMARKS = []; }
   // reference-pack shop data: optional, never fatal
+  bootSet(80, 'بنبني الدكاكين… 80%');
   try { SHOP_DATA = normShops(await getJSON('./data/shops.json')); } catch (e) { SHOP_DATA = null; }
   try { AWN_DATA = normAwnings(await getJSON('./data/awnings.json')); } catch (e) { AWN_DATA = null; }
   SHOPS = SHOP_DATA || [];
@@ -2042,9 +2058,9 @@ async function boot() {
     const k = (ptx + dx) + '_' + (ptz + dz);
     if (EXIST.has(k)) first.push(loadTile(ptx + dx, ptz + dz));
   }
-  $('#bar i').style.width = '40%';
+  bootSet(88, 'بنبني الشوارع… 88%');
   await Promise.all(first);
-  $('#bar i').style.width = '100%';
+  bootSet(100, 'خلصنا');
 
   // put the rickshaw on a busy street, not in a courtyard: score every road segment
   // near the requested start by how many buildings line it, and take the busiest
