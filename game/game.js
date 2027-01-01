@@ -93,10 +93,10 @@
   });
 
   /* العوائق الصلبة: المباني + النيل (غير الكوبري) */
-  const solids = buildings.map(function (b) { return { x: b.x, y: b.y, w: b.w, h: b.h }; });
+  /* العوائق: حدود الأحياء (الرصيف) + النيل. كده العربية عمرها ما تدخل جوّه حوش وتتزنق */
+  const solids = blocks.map(function (b) { return { x: b.x, y: b.y, w: b.w, h: b.h }; });
   solids.push({ x: CITY_W, y: 0, w: WATER_W, h: BR_Y0 });
   solids.push({ x: CITY_W, y: BR_Y1, w: WATER_W, h: WORLD_H - BR_Y1 });
-  stalls.forEach(function (s) { solids.push({ x: s.x, y: s.y, w: s.w, h: s.h }); });
 
   /* المعالم: وجهات الركاب */
   const LM = [
