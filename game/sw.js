@@ -1,6 +1,6 @@
 /* ركشة الخرطوم — خدمة العمل دون اتصال.
    الشبكة أولاً للصفحة، والكاش بديل عند انقطاع الاتصال. */
-const CACHE = 'rickshaw-kh-v1';
+const CACHE = 'rickshaw-kh-v2';
 const SHELL = ['./', './index.html', './game.js', './manifest.webmanifest',
                './icon.svg', './icon-192.png', './icon-512.png', './icon-180.png'];
 
@@ -39,11 +39,15 @@ self.addEventListener('fetch', event => {
     return;
   }
 
+  /* الملفات: نعطي النسخة المحفوظة فوراً ونحدّثها في الخلفية */
   event.respondWith(
-    caches.match(req).then(hit => hit || fetch(req).then(res => {
-      const copy = res.clone();
-      caches.open(CACHE).then(c => c.put(req, copy));
-      return res;
-    }))
+    caches.match(req).then(hit => {
+      const net = fetch(req).then(res => {
+        const copy = res.clone();
+        caches.open(CACHE).then(c => c.put(req, copy));
+        return res;
+      }).catch(() => hit);
+      return hit || net;
+    })
   );
 });
