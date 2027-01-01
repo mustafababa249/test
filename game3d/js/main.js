@@ -1528,7 +1528,7 @@ function stepCar(dt) {
     else if (!collide(nx, car.pos.y)) { nz = car.pos.y; car.v *= 0.45; }
     else { nx = car.pos.x; nz = car.pos.y; car.v *= -0.12; car.lat = 0; }
     const dvHit = Math.abs(vBefore - Math.abs(car.v));
-    if (dvHit > 1.5) impactSound(Math.min(1, dvHit / 12));
+    if (dvHit > 1.5) { impactSound(Math.min(1, dvHit / 12)); addTrauma(Math.min(0.8, dvHit / 12)); }
   }
   if (inWater(nx, nz)) { nx = car.pos.x; nz = car.pos.y; car.v *= -0.15; car.lat = 0; }
   car.pos.set(nx, nz);
@@ -1672,7 +1672,8 @@ function updateAudio(dt) {
   audio.osc1.frequency.setTargetAtTime(f, now, 0.05);
   audio.osc2.frequency.setTargetAtTime(f * 2.02, now, 0.05);
   audio.engFilter.frequency.setTargetAtTime(400 + throttle * 2600, now, 0.08);
-  const engLevel = 0.05 + throttle * 0.13 + (sp / Math.max(1, spec.max)) * 0.05;
+  const idle = sp < 1.2 ? 0.028 : 0.05;   // a stopped car idles, it does not hum at driving level
+  const engLevel = idle + throttle * 0.15 + (sp / Math.max(1, spec.max)) * 0.05;
   audio.engGain.gain.setTargetAtTime(engLevel, now, 0.1);
   audio.rattleGain.gain.setTargetAtTime(0.02 + throttle * 0.05 + (sp > 1 ? 0.02 : 0), now, 0.1);
 
@@ -1712,38 +1713,88 @@ function impactSound(strength) {
 }
 
 // ---------------------------------------------------------------- camera
+// Spring arm: critically damped position and rotation, look-ahead along the body
+// direction, speed field of view, boom collision and trauma shake.
 const camPos = new THREE.Vector3(0, 7, -12);
-const BASE_FOV = 64;
-let camHeading = 0;
+const camVel = { x: 0, y: 0, z: 0 };
+const camLook = new THREE.Vector3();
+const camLookVel = { x: 0, y: 0, z: 0 };
+const BASE_FOV = 60, MAX_FOV = 78;
+let camHeading = 0, camHeadingVel = 0, camShakeT = 0;
+
+// Unity-style critically damped spring, per axis
+function smoothDamp(cur, target, velRef, key, smoothTime, dt) {
+  const omega = 2 / Math.max(0.0001, smoothTime);
+  const x = omega * dt;
+  const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  const change = cur - target;
+  const temp = (velRef[key] + omega * change) * dt;
+  velRef[key] = (velRef[key] - omega * temp) * exp;
+  return target + (change + temp) * exp;
+}
+const smoothstep = (t) => t * t * (3 - 2 * t);
+
+function addTrauma(v) { car.trauma = Math.min(1, (car.trauma || 0) + v); }
+
 function stepCamera(dt) {
-  // the camera lags the car's heading a little, so a turn has weight
-  let dh = car.heading - camHeading;
-  while (dh > Math.PI) dh -= Math.PI * 2;
-  while (dh < -Math.PI) dh += Math.PI * 2;
-  camHeading += dh * (1 - Math.exp(-5.5 * dt));
-  const fx = Math.sin(camHeading), fz = Math.cos(camHeading);
+  const spec = VEHICLES[vehicle];
+  const sp = Math.abs(car.v);
+  const tSpeed = Math.min(1, sp / 33.3);            // 120 km/h reference
   const p = isPortrait();
-  let back = (p ? 10.0 : 11.5) + Math.min(7, Math.abs(car.v) * 0.25);
-  let high = (p ? 7.4 : 6.4) + Math.min(1.8, Math.abs(car.v) * 0.04);
-  // keep the chase camera out of the facades: walk the boom in until it is clear,
-  // and climb as it comes closer so the shot stays open over the bonnet
+
+  // boom: 6.5 m back, 2.6 m up, distance only opens 5% with speed
+  let back = (p ? 5.8 : 6.5) * (1 + 0.05 * tSpeed);
+  const high = (p ? 2.9 : 2.6) + 0.25 * tSpeed;
+  const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+
+  // collision: walk the boom in until the point is clear, 0.4 m margin
   const full = back;
   let clear = false;
-  for (let t = 1.0; t >= 0.28; t -= 0.06) {
+  for (let t = 1.0; t >= 0.22; t -= 0.05) {
     const cx2 = car.pos.x - fx * back * t, cz2 = car.pos.y - fz * back * t;
-    if (!collide(cx2, cz2, 1.35)) { back = back * t; clear = true; break; }
+    if (!collide(cx2, cz2, 0.4)) { back = back * t; clear = true; break; }
   }
-  if (!clear) back = full * 0.28;
-  const tight = 1 - back / full;
-  high += tight * 3.4;
-  const want = new THREE.Vector3(car.pos.x - fx * back, high, car.pos.y - fz * back);
-  camPos.lerp(want, 1 - Math.exp(-7 * dt));
+  if (!clear) back = full * 0.22;
+
+  // feed-forward the car's velocity so the spring holds a steady boom length instead of
+  // trailing metres behind at speed
+  const vwx = fx * car.v, vwz = fz * car.v;
+  const wantX = car.pos.x - fx * back + vwx * 0.22;
+  const wantZ = car.pos.y - fz * back + vwz * 0.22;
+  const wantY = high;
+
+  camPos.x = smoothDamp(camPos.x, wantX, camVel, 'x', 0.22, dt);
+  camPos.z = smoothDamp(camPos.z, wantZ, camVel, 'z', 0.22, dt);
+  camPos.y = smoothDamp(camPos.y, wantY, camVel, 'y', 0.16, dt);
+
+  // look-ahead: 8 m along the body plus 0.35 s of velocity, clamped to 12 m
+  const vx = fx * car.v, vz = fz * car.v;
+  let ax = vx * 0.35, az = vz * 0.35;
+  const al = Math.hypot(ax, az);
+  if (al > 12) { ax *= 12 / al; az *= 12 / al; }
+  const lookX = car.pos.x + fx * 8 + ax + vwx * 0.14;
+  const lookZ = car.pos.y + fz * 8 + az + vwz * 0.14;
+  camLook.x = smoothDamp(camLook.x, lookX, camLookVel, 'x', 0.14, dt);
+  camLook.z = smoothDamp(camLook.z, lookZ, camLookVel, 'z', 0.14, dt);
+  camLook.y = smoothDamp(camLook.y, 1.6, camLookVel, 'y', 0.14, dt);
+
   camera.position.copy(camPos);
-  camera.lookAt(car.pos.x + Math.sin(car.heading) * 10, 1.7, car.pos.y + Math.cos(car.heading) * 10);
-  // speed reads through a few degrees of field of view
-  const spec0 = VEHICLES[vehicle];
-  const fovT = BASE_FOV + 6 * Math.min(1, Math.abs(car.v) / Math.max(4, spec0.max));
+
+  // trauma shake: squared, from noise, never a sine
+  car.trauma = Math.max(0, (car.trauma || 0) - 1.8 * dt);
+  const tr = car.trauma * car.trauma;
+  if (tr > 0.0001) {
+    camShakeT += dt * 24;
+    const nx2 = Math.sin(camShakeT * 1.7 + 0.3) * Math.sin(camShakeT * 0.9 + 1.1);
+    const ny2 = Math.sin(camShakeT * 2.3 + 2.1) * Math.sin(camShakeT * 1.1 + 0.4);
+    camera.position.x += nx2 * tr * 0.5;
+    camera.position.y += ny2 * tr * 0.35;
+  }
+  camera.lookAt(camLook);
+
+  const fovT = BASE_FOV + (MAX_FOV - BASE_FOV) * smoothstep(tSpeed);
   if (Math.abs(camera.fov - fovT) > 0.05) { camera.fov = fovT; camera.updateProjectionMatrix(); }
+
   sun.position.set(car.pos.x + SUN_DIR.x * 220, SUN_DIR.y * 220, car.pos.y + SUN_DIR.z * 220);
   sun.target.position.set(car.pos.x, 0, car.pos.y);
   sun.target.updateMatrixWorld();
@@ -1952,6 +2003,31 @@ async function boot() {
       nodes: audio ? 1 : 0,
     }),
     initAudio: () => { initAudio(); return actx ? actx.state : 'none'; },
+    collide: (x, z, r) => collide(x, z, r || 1.45),
+    // headless camera measurement at a fixed step, so the numbers do not depend on the
+    // software renderer's frame rate
+    camSim: (n, dt, steer) => {
+      const out = { dist: [], fov: [], inside: 0, maxStep: 0 };
+      let prev = null;
+      for (let i = 0; i < n; i++) {
+        car.v = 33;
+        car.heading += (steer || 0) * 0.9 * dt;
+        car.pos.x += Math.sin(car.heading) * car.v * dt;
+        car.pos.y += Math.cos(car.heading) * car.v * dt;
+        stepCamera(dt);
+        const d = Math.hypot(camera.position.x - car.pos.x, camera.position.z - car.pos.y);
+        if (prev !== null) out.maxStep = Math.max(out.maxStep, Math.abs(d - prev));
+        prev = d;
+        out.dist.push(+d.toFixed(2));
+        out.fov.push(+camera.fov.toFixed(1));
+        if (!collide(car.pos.x, car.pos.y, 0.6) && collide(camera.position.x, camera.position.z, 0.2)) out.inside++;
+      }
+      const num = out.dist.slice(10);
+      const mean = num.reduce((a, b) => a + b, 0) / num.length;
+      const sd = Math.sqrt(num.reduce((a, b) => a + (b - mean) ** 2, 0) / num.length);
+      return { n, mean: +mean.toFixed(2), sd: +sd.toFixed(3), min: Math.min(...num), max: Math.max(...num), maxStep: +out.maxStep.toFixed(3), fov: [Math.min(...out.fov), Math.max(...out.fov)], inside: out.inside };
+    },
+    camState: () => ({ pos: [camera.position.x, camera.position.y, camera.position.z], fov: camera.fov, trauma: car.trauma || 0 }),
     setVehicle, measure: (k) => measureVehicle(k),
     measureAll: () => Object.fromEntries(Object.keys(VEHICLES).map((k) => [k, measureVehicle(k)])),
     jump: (lat, lon, h) => { car.pos.set((lon - LON0) * MX, -(lat - LAT0) * MZ); car.heading = h || 0; car.v = 0; },
