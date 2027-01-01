@@ -167,14 +167,16 @@ function normShops(arr) {
   const out = [];
   for (const s of arr) {
     if (!s || typeof s !== 'object') continue;
-    const name = typeof s.name === 'string' && s.name.trim() ? s.name.trim() : null;
+    const name = (typeof s.name_ar === 'string' && s.name_ar.trim()) ? s.name_ar.trim()
+      : (typeof s.name === 'string' && s.name.trim() ? s.name.trim() : null);
     if (!name) continue;
-    const bh = (typeof s.band_height === 'number' && isFinite(s.band_height) && s.band_height >= 0.4 && s.band_height <= 2.0)
-      ? s.band_height : null;
+    const bhRaw = (typeof s.band_height_m === 'number') ? s.band_height_m : s.band_height;
+    const bh = (typeof bhRaw === 'number' && isFinite(bhRaw) && bhRaw >= 0.4 && bhRaw <= 2.0) ? bhRaw : null;
+    // hand-painted and painted read the same on the wall: flat lettering, no box
     const style = (s.style === 'panel' || s.style === 'lightbox') ? s.style : 'painted';
     out.push({
       name,
-      type: typeof s.type === 'string' ? s.type : null,
+      type: (typeof s.type_ar === 'string' ? s.type_ar : (typeof s.type === 'string' ? s.type : null)),
       style,
       bg: typeof s.background === 'string' ? s.background : (typeof s.bg === 'string' ? s.bg : null),
       fg: typeof s.foreground === 'string' ? s.foreground : (typeof s.fg === 'string' ? s.fg : null),
@@ -189,9 +191,14 @@ function normAwnings(arr) {
   for (const a of arr) {
     if (!a || typeof a !== 'object') { out.push({}); continue; }
     const pr = a.projection_ratio;
+    const mat = typeof a.material_ar === 'string' ? a.material_ar : '';
+    // a fabric door curtain hangs flat in the opening; it is not an outward awning
+    const curtain = a.style === 'fabric' && /ستارة/.test(mat);
     out.push({
       ratio: (typeof pr === 'number' && isFinite(pr) && pr >= 0) ? pr : null,   // null = unknown
-      kind: typeof a.type === 'string' ? a.type : null,
+      kind: typeof a.kind === 'string' ? a.kind : (typeof a.type === 'string' ? a.type : null),
+      colour: typeof a.colour_hex === 'string' ? a.colour_hex : null,
+      curtain,
     });
   }
   return out.length ? out : null;
@@ -200,10 +207,11 @@ function normAwnings(arr) {
 // --- shop sign atlas: 8x8 Arabic signs, one draw call for every shop on the block
 const SHOP_NAMES = ['بقالة الأمين','صيدلية النيل','مخبز الخرطوم','حلاق السلام','ورشة النور','كافتيريا الوادي','قطع غيار','موبايلات','عصائر طبيعية','ملابس جاهزة','مطعم الشرق','مكتبة الجامعة','كهرباء ومنزل','سباكة عامة','أفران الخرطوم','تمر وقهوة','عطارة','كوشة','فول وطعمية','شاي وقهوة','تصليح دراجات','أحذية','حلويات','بقالة','مخبز','صيدلية','ورشة','مطعم'];
 const SIGN_COLORS = [['#1f6f78','#f2e9da'],['#8c2f2f','#f7f1e6'],['#2f4c7a','#f7f1e6'],['#b0762f','#17140f'],['#f2e9da','#17140f'],['#2d6a4f','#f7f1e6'],['#5b3a6e','#f7f1e6'],['#c9b394','#17140f']];
+const ATLAS_NX = 4, ATLAS_NY = 14, ATLAS_CELLS = ATLAS_NX * ATLAS_NY;
 function makeSignAtlas(shops) {
   // cells are wide, not square: a shopfront sign is roughly 5 m by 0.85 m, so square
   // cells would smear the letters sideways when they land on the wall
-  const CW = 512, CH = 128, NX = 4, NY = 8;
+  const CW = 512, CH = 128, NX = ATLAS_NX, NY = ATLAS_NY;
   const c = document.createElement('canvas'); c.width = CW * NX; c.height = CH * NY;
   const g = c.getContext('2d');
   g.fillStyle = '#e9e2d4'; g.fillRect(0, 0, c.width, c.height);
@@ -703,12 +711,12 @@ function buildTile(tx, tz, data) {
           const stop = hh > 0.64 ? 2.55 : (1.05 + hh * 1.7);
           vquad(hp, hc, hu, ax + nx * 0.06, az + nz * 0.06, bx + nx * 0.06, bz + nz * 0.06, 0.10, stop, C_SHUT, 0, 0, Math.max(1, (t1 - t0) * EL / 1.3), 1);
         }
-        const nCells = SHOPS.length ? Math.min(32, SHOPS.length) : 32;
+        const nCells = SHOPS.length ? Math.min(ATLAS_CELLS, SHOPS.length) : ATLAS_CELLS;
         const si = Math.floor(hash2(Math.round(ax * 3.1), Math.round(bz * 3.3)) * nCells) % nCells;
         const shop = SHOPS.length ? SHOPS[si % SHOPS.length] : null;
         const row = si >> 2;
-        const cu0 = (si % 4) / 4, cu1 = cu0 + 0.25;
-        const cv0 = 1 - (row + 1) / 8, cv1 = 1 - row / 8;
+        const cu0 = (si % ATLAS_NX) / ATLAS_NX, cu1 = cu0 + 1 / ATLAS_NX;
+        const cv0 = 1 - (row + 1) / ATLAS_NY, cv1 = 1 - row / ATLAS_NY;
         const band = (shop && shop.band) ? shop.band : DEFAULT_BAND;
         const yb = 2.62, yt = 2.62 + band;
         // sign read from the street: put the texture's left edge on the viewer's left,
@@ -742,9 +750,11 @@ function buildTile(tx, tz, data) {
         // projection_ratio: 0 = verified flush shutter (nothing projects), null/absent =
         // unknown (keep the default awning), a number = that ratio of the opening width
         const ratio = awRec ? awRec.ratio : null;
-        const projects = !(awRec && ratio === 0);
+        const projects = !(awRec && (ratio === 0 || awRec.curtain));
         if (hh > 0.5 && projects) {
-          const tint = new THREE.Color(AWN_TINT[Math.floor(hh * 97) % AWN_TINT.length]);
+          const tint = (awRec && awRec.colour)
+            ? new THREE.Color(awRec.colour).offsetHSL(0, 0, (Math.floor(hh * 53) % 7 - 3) * 0.012)
+            : new THREE.Color(AWN_TINT[Math.floor(hh * 97) % AWN_TINT.length]);
           const depth = (typeof ratio === 'number' && ratio > 0) ? Math.max(0.35, Math.min(2.6, ratio * openingW)) : DEFAULT_AWNING;
           slantQuad(ap, ac2, au, ax, az, bx, bz, nx, nz, 2.60, 2.62 - 0.32 - (depth - DEFAULT_AWNING) * 0.35, depth, tint, 0, 0, Math.max(1, openingW / 2.2), 1);
         }
@@ -1175,11 +1185,14 @@ scene.add(carGroup);
   const c = document.createElement('canvas');
   c.width = 64; c.height = 64;
   const g2 = c.getContext('2d');
-  const grd = g2.createRadialGradient(32, 32, 4, 32, 32, 31);
-  grd.addColorStop(0, 'rgba(0,0,0,0.45)');
+  // contact shadow only: the sun casts the real one now, so this is the dark line
+  // where the tyres meet the road, not a stain under the whole vehicle
+  const grd = g2.createRadialGradient(32, 32, 2, 32, 32, 31);
+  grd.addColorStop(0, 'rgba(0,0,0,0.34)');
+  grd.addColorStop(0.55, 'rgba(0,0,0,0.16)');
   grd.addColorStop(1, 'rgba(0,0,0,0)');
   g2.fillStyle = grd; g2.fillRect(0, 0, 64, 64);
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 5.6),
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 3.7),
     new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.09;
