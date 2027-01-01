@@ -10,7 +10,7 @@ const EXIST = new Set();
 let POIS = [];
 let CITY = 'khartoum';
 const CITIES = {
-  khartoum:   { name: 'الخرطوم', start: [15.6060, 32.5295] },
+  khartoum:   { name: 'الخرطوم', start: [15.62277, 32.52441] },
   port_sudan: { name: 'بورتسودان', start: [19.6155, 37.2165] },
   wad_madani: { name: 'ودمدني', start: [14.4000, 33.5000] },
   atbara:     { name: 'عطبرة', start: [17.7050, 34.0100] },
@@ -242,9 +242,9 @@ const bldMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.D
 const waterMat = new THREE.MeshLambertMaterial({ color: 0x4a6a63, side: THREE.DoubleSide });
 
 const ASPHALT = {
-  motorway: 0x807f83, trunk: 0x838286, primary: 0x878580, secondary: 0x8b8883,
-  tertiary: 0x8f8a84, residential: 0x938d85, service: 0x9a9389, track: 0xbfae8b,
-  footway: 0xc6b899, pedestrian: 0xa2998c, other: 0x918a80,
+  motorway: 0x46443f, trunk: 0x4a4843, primary: 0x4e4b46, secondary: 0x524f49,
+  tertiary: 0x56524c, residential: 0x5a564f, service: 0x625d55, track: 0x94886f,
+  footway: 0xaea289, pedestrian: 0x877f72, other: 0x544f48,
 };
 const PAVED = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'service']);
 const LINED = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
@@ -259,12 +259,22 @@ const RG = new Map();   // road sample points, shared by every tile
 const C_DARK = new THREE.Color(0x241f19);
 const C_WHITE = new THREE.Color(0xffffff);
 const C_SHUT = new THREE.Color(0xffffff);
-const KERB_FACE = 0xb3a488;
+const C_STEP = new THREE.Color(0xbdb3a2);
+const KERB_FACE = 0xa89a80;
 
 // vertical quad from (a,y0)-(b,y0)-(b,y1)-(a,y1)
 function vquad(P, C, U, ax, az, bx, bz, y0, y1, col, u0, v0, u1, v1) {
   P.push(ax, y0, az, bx, y0, bz, bx, y1, bz);
   P.push(ax, y0, az, bx, y1, bz, ax, y1, az);
+  U.push(u0, v0, u1, v0, u1, v1);
+  U.push(u0, v0, u1, v1, u0, v1);
+  for (let k = 0; k < 6; k++) C.push(col.r, col.g, col.b);
+}
+function hquad(P, C, U, ax, az, bx, bz, nx, nz, depth, y, col, u0, v0, u1, v1) {
+  const a2x = ax + nx * depth, a2z = az + nz * depth;
+  const b2x = bx + nx * depth, b2z = bz + nz * depth;
+  P.push(ax, y, az, bx, y, bz, b2x, y, b2z);
+  P.push(ax, y, az, b2x, y, b2z, a2x, y, a2z);
   U.push(u0, v0, u1, v0, u1, v1);
   U.push(u0, v0, u1, v1, u0, v1);
   for (let k = 0; k < 6; k++) C.push(col.r, col.g, col.b);
@@ -315,6 +325,59 @@ function pavement(pos, col, pts, halfRoad, width, yTop, topColor, faceColor) {
   }
 }
 
+// faded, broken centre line: 3.2 m of paint, 5.5 m of nothing, some dashes worn away
+function dashedCenter(pos, col, pts, width, color, y) {
+  const hw = width / 2;
+  const DASH = 3.2, GAP = 5.5;
+  let s = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const x1 = pts[i][0], z1 = pts[i][1], x2 = pts[i + 1][0], z2 = pts[i + 1][1];
+    const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+    if (len < 0.05) continue;
+    const ux = dx / len, uz = dz / len, nx = -uz * hw, nz = ux * hw;
+    for (let t = 0; t < len; t += 1.1) {
+      const phase = (s + t) % (DASH + GAP);
+      if (phase > DASH) continue;
+      const wear = hash2(Math.round((x1 + ux * t) * 0.7), Math.round((z1 + uz * t) * 0.7));
+      if (wear < 0.18) continue;
+      const c = new THREE.Color(color).multiplyScalar(0.72 + wear * 0.28);
+      const t2 = Math.min(t + 1.1, len);
+      const ax = x1 + ux * t, az = z1 + uz * t, bx2 = x1 + ux * t2, bz2 = z1 + uz * t2;
+      pos.push(ax + nx, y, az + nz, ax - nx, y, az - nz, bx2 - nx, y, bz2 - nz);
+      pos.push(ax + nx, y, az + nz, bx2 - nx, y, bz2 - nz, bx2 + nx, y, bz2 + nz);
+      for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b);
+    }
+    s += len;
+  }
+}
+// asphalt repairs: darker patches and lighter scars laid on the carriageway
+function roadPatches(pos, col, pts, halfW, seed) {
+  for (let i = 0; i < pts.length - 1; i++) {
+    const x1 = pts[i][0], z1 = pts[i][1], x2 = pts[i + 1][0], z2 = pts[i + 1][1];
+    const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+    if (len < 4) continue;
+    const ux = dx / len, uz = dz / len, nx = -uz, nz = ux;
+    const n = Math.floor(len / 18);
+    for (let j = 0; j < n; j++) {
+      const h = hash2(Math.round(x1 * 0.37 + j * 91 + seed), Math.round(z1 * 0.41 + j * 57));
+      if (h < 0.55) continue;
+      const t = (j + 0.5) / n * len;
+      const lw = 1.4 + h * 2.6, ll = 2.5 + h * 4.5;
+      const off = (h - 0.75) * halfW * 1.2;
+      const cxp = x1 + ux * t + nx * off, czp = z1 + uz * t + nz * off;
+      const dark = h > 0.8;
+      const c = new THREE.Color(dark ? 0x3c3a36 : 0x5f5a52);
+      const y = 0.068;
+      const a1x = cxp - ux * ll / 2 - nx * lw / 2, a1z = czp - uz * ll / 2 - nz * lw / 2;
+      const b1x = cxp + ux * ll / 2 - nx * lw / 2, b1z = czp + uz * ll / 2 - nz * lw / 2;
+      const b2x = cxp + ux * ll / 2 + nx * lw / 2, b2z = czp + uz * ll / 2 + nz * lw / 2;
+      const a2x = cxp - ux * ll / 2 + nx * lw / 2, a2z = czp - uz * ll / 2 + nz * lw / 2;
+      pos.push(a1x, y, a1z, b1x, y, b1z, b2x, y, b2z);
+      pos.push(a1x, y, a1z, b2x, y, b2z, a2x, y, a2z);
+      for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b);
+    }
+  }
+}
 function ribbon(pos, col, pts, width, color, y) {
   const hw = width / 2;
   const c = new THREE.Color(color);
@@ -338,7 +401,7 @@ function ribbon(pos, col, pts, width, color, y) {
 
 const PALETTE = [0xede4d3, 0xe8d8a8, 0xd8b3a0, 0xc9b394, 0xc08a45, 0x9fb3ae, 0x9fb0c4, 0xe4d8c2, 0xede4d3, 0xd8b3a0];
 
-function prism(pos, col, uv, pts, h, base, seed) {
+function prism(pos, col, uv, pts, h, base, seed, mask) {
   const n = pts.length;
   const roof = new THREE.Color(base).multiplyScalar(1.16);
   for (let i = 0; i < n; i++) {
@@ -360,6 +423,7 @@ function prism(pos, col, uv, pts, h, base, seed) {
     const ph = 0.75;
     const pc = new THREE.Color(base).multiplyScalar(1.3);
     for (let i = 0; i < n; i++) {
+      if (mask && !mask[i]) continue;
       const x1 = pts[i][0], z1 = pts[i][1];
       const x2 = pts[(i + 1) % n][0], z2 = pts[(i + 1) % n][1];
       pos.push(x1, h, z1, x2, h, z2, x2, h + ph, z2);
@@ -418,7 +482,7 @@ function buildTile(tx, tz, data) {
     all.push({ p: pts, c: cls });
     if (PAVED.has(cls)) pavement(rp, rc, pts, w / 2, 2.1, 0.14, KERB, KERB_FACE);
     ribbon(rp, rc, pts, w, ASPHALT[cls] || ASPHALT.other, 0.06);
-    if (LINED.has(cls)) ribbon(rp, rc, pts, 0.4, LINE, 0.075);
+    if (LINED.has(cls)) { dashedCenter(rp, rc, pts, 0.16, LINE, 0.075); roadPatches(rp, rc, pts, w / 2, Math.round(pts[0][0] + pts[0][1])); }
     if (r[1]) named.push({ n: r[1], p: pts });
   }
   if (rp.length) {
@@ -479,7 +543,7 @@ function buildTile(tx, tz, data) {
   const sp = [], sc = [], su = [];      // signs
   const hp = [], hc = [], hu = [];      // shutters
   const ap = [], ac2 = [], au = [];     // awnings
-  const acSpots = [], carSpots = [], poleSpots = [];
+  const acSpots = [], carSpots = [], poleSpots = [], skipSpots = [], stallSpots = [];
   const AWN_TINT = [0xd8cfc0, 0xc2b09a, 0xa8b6a8, 0xe0d4b8, 0xb8a898];
 
   const bp = [], bc = [], bu = [];
@@ -517,7 +581,6 @@ function buildTile(tx, tz, data) {
       if (big) h = Math.max(h, 6.2);
     }
     const base = PALETTE[Math.floor(r * PALETTE.length) % PALETTE.length];
-    prism(bp, bc, bu, pts, h, base, r * 6.28);
     // ---- street-facing ground floor: shops, shutters, Arabic signs, awnings
     const cx0 = (minx + maxx) / 2, cz0 = (minz + maxz) / 2;
     // the edge closest to the road that serves this building always gets a shopfront,
@@ -534,6 +597,22 @@ function buildTile(tx, tz, data) {
         if (d < bd) { bd = d; shopEdge = i; }
       }
     }
+    // per-edge street test, reused for the parapet mask (parapets only where they read)
+    const isStreet = [], outward = [];
+    for (let i = 0; i < pts.length; i++) {
+      const x1 = pts[i][0], z1 = pts[i][1];
+      const x2 = pts[(i + 1) % pts.length][0], z2 = pts[(i + 1) % pts.length][1];
+      const ex2 = x2 - x1, ez2 = z2 - z1, EL2 = Math.hypot(ex2, ez2);
+      let nx2 = 0, nz2 = 0, st = false;
+      if (EL2 >= 0.01) {
+        nx2 = ez2 / EL2; nz2 = -ex2 / EL2;
+        const mx2 = (x1 + x2) / 2, mz2 = (z1 + z2) / 2;
+        if ((mx2 - cx0) * nx2 + (mz2 - cz0) * nz2 < 0) { nx2 = -nx2; nz2 = -nz2; }
+        st = (i === shopEdge) || facesRoad(mx2, mz2, nx2, nz2, 45);
+      }
+      isStreet.push(st); outward.push([nx2, nz2]);
+    }
+    prism(bp, bc, bu, pts, h, base, r * 6.28, isStreet);
     for (let i = 0; i < pts.length; i++) {
       const x1 = pts[i][0], z1 = pts[i][1];
       const x2 = pts[(i + 1) % pts.length][0], z2 = pts[(i + 1) % pts.length][1];
@@ -542,7 +621,16 @@ function buildTile(tx, tz, data) {
       let nx = ez / EL, nz = -ex / EL;
       const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
       if ((mx - cx0) * nx + (mz - cz0) * nz < 0) { nx = -nx; nz = -nz; }
-      if (i !== shopEdge && !facesRoad(mx, mz, nx, nz, 45)) continue;
+      if (!isStreet[i]) {
+        // wall side or courtyard: a metal gate in the boundary wall
+        if (EL >= 5 && hash2(Math.round(mx * 1.1), Math.round(mz * 1.3)) > 0.52) {
+          const gw = Math.min(2.9, EL * 0.55);
+          const t0 = 0.5 - gw / (2 * EL), t1 = 0.5 + gw / (2 * EL);
+          const g1x = x1 + ex * t0, g1z = z1 + ez * t0, g2x = x1 + ex * t1, g2z = z1 + ez * t1;
+          vquad(hp, hc, hu, g1x + nx * 0.06, g1z + nz * 0.06, g2x + nx * 0.06, g2z + nz * 0.06, 0.02, 2.35, C_SHUT, 0, 0, Math.max(1, gw / 1.3), 1);
+        }
+        continue;
+      }
       const nShops = Math.max(1, Math.round(EL / 5));
       for (let q = 0; q < nShops; q++) {
         const t0 = q / nShops, t1 = (q + 1) / nShops;
@@ -559,8 +647,18 @@ function buildTile(tx, tz, data) {
         const row = cell >> 3;
         const cu0 = (cell % 8) / 8, cu1 = cu0 + 0.125;
         const cv0 = 1 - (row + 1) / 8, cv1 = 1 - row / 8;
-        // sign read from the street: u runs from b to a
-        vquad(sp, sc, su, bx + nx * 0.10, bz + nz * 0.10, ax + nx * 0.10, az + nz * 0.10, 2.62, 3.44, C_WHITE, cu0, cv0, cu1, cv1);
+        // sign read from the street: put the texture's left edge on the viewer's left,
+        // otherwise the Arabic comes out mirrored on half the buildings
+        const rightDot = (ex / EL) * (-nz) + (ez / EL) * nx;
+        if (rightDot > 0) vquad(sp, sc, su, ax + nx * 0.10, az + nz * 0.10, bx + nx * 0.10, bz + nz * 0.10, 2.62, 3.44, C_WHITE, cu0, cv0, cu1, cv1);
+        else vquad(sp, sc, su, bx + nx * 0.10, bz + nz * 0.10, ax + nx * 0.10, az + nz * 0.10, 2.62, 3.44, C_WHITE, cu0, cv0, cu1, cv1);
+        if (hh > 0.72) {
+          const sw = Math.min(2.0, (t1 - t0) * EL * 0.34);
+          const s1x = (ax + bx) / 2 - (ex / EL) * sw, s1z = (az + bz) / 2 - (ez / EL) * sw;
+          const s2x = (ax + bx) / 2 + (ex / EL) * sw, s2z = (az + bz) / 2 + (ez / EL) * sw;
+          vquad(bp, bc, bu, s1x + nx * 0.03, s1z + nz * 0.03, s2x + nx * 0.03, s2z + nz * 0.03, 0.02, 0.16, C_STEP, 0.62, 0.5, 0.7, 0.56);
+          hquad(bp, bc, bu, s1x + nx * 0.03, s1z + nz * 0.03, s2x + nx * 0.03, s2z + nz * 0.03, nx, nz, 0.38, 0.16, C_STEP, 0.62, 0.5, 0.7, 0.56);
+        }
         if (hh > 0.5) {
           const tint = new THREE.Color(AWN_TINT[Math.floor(hh * 97) % AWN_TINT.length]);
           slantQuad(ap, ac2, au, ax, az, bx, bz, nx, nz, 2.60, 2.28, 1.45, tint, 0, 0, Math.max(1, (t1 - t0) * EL / 2.2), 1);
@@ -585,6 +683,12 @@ function buildTile(tx, tz, data) {
       }
       if (hash2(Math.round(mx * 0.7), Math.round(mz * 0.8)) > 0.84 && poleSpots.length < 12) {
         poleSpots.push([mx + nx * 3.3, mz + nz * 3.3]);
+      }
+      if (hash2(Math.round(mx * 1.9), Math.round(mz * 2.3)) > 0.86 && skipSpots.length < 2) {
+        skipSpots.push([mx + nx * 3.1, mz + nz * 3.1, Math.atan2(nx, nz)]);
+      }
+      if (hash2(Math.round(mx * 2.7), Math.round(mz * 2.9)) > 0.88 && stallSpots.length < 2) {
+        stallSpots.push([mx + nx * 3.6, mz + nz * 3.6, Math.atan2(nx, nz)]);
       }
     }
     aabb.push(minx, minz, maxx, maxz);
@@ -650,6 +754,44 @@ function buildTile(tx, tz, data) {
     if (cI.instanceColor) cI.instanceColor.needsUpdate = true;
     bI.castShadow = true; cI.castShadow = true;
     g.add(bI); g.add(cI);
+  }
+  if (skipSpots.length) {
+    const skGeo = new THREE.BoxGeometry(2.3, 1.15, 1.3);
+    const skMat = new THREE.MeshLambertMaterial({ color: 0x4a5a4c });
+    const sI = new THREE.InstancedMesh(skGeo, skMat, skipSpots.length);
+    const lidGeo = new THREE.BoxGeometry(2.36, 0.12, 1.36);
+    const lidMat = new THREE.MeshLambertMaterial({ color: 0x2f3a33 });
+    const lI = new THREE.InstancedMesh(lidGeo, lidMat, skipSpots.length);
+    const q = new THREE.Quaternion(), e2 = new THREE.Euler(), v2 = new THREE.Vector3(), s2 = new THREE.Vector3(1, 1, 1);
+    skipSpots.forEach((sp2, i) => {
+      e2.set(0, sp2[2], 0); q.setFromEuler(e2);
+      v2.set(sp2[0], 0.58, sp2[1]); sI.setMatrixAt(i, new THREE.Matrix4().compose(v2, q, s2));
+      v2.set(sp2[0], 1.18, sp2[1]); lI.setMatrixAt(i, new THREE.Matrix4().compose(v2, q, s2));
+    });
+    sI.instanceMatrix.needsUpdate = true; lI.instanceMatrix.needsUpdate = true;
+    sI.castShadow = true; lI.castShadow = true;
+    g.add(sI); g.add(lI);
+  }
+  if (stallSpots.length) {
+    const bodyGeo = new THREE.BoxGeometry(2.0, 2.1, 1.7);
+    const bodyMat = new THREE.MeshLambertMaterial({ color: 0x9a7b4f });
+    const bI = new THREE.InstancedMesh(bodyGeo, bodyMat, stallSpots.length);
+    const roofGeo = new THREE.BoxGeometry(2.5, 0.1, 2.1);
+    const roofMat = new THREE.MeshLambertMaterial({ color: 0x8e5b46 });
+    const rI = new THREE.InstancedMesh(roofGeo, roofMat, stallSpots.length);
+    const counterGeo = new THREE.BoxGeometry(2.1, 0.08, 0.6);
+    const counterMat = new THREE.MeshLambertMaterial({ color: 0xd8cfc0 });
+    const cI = new THREE.InstancedMesh(counterGeo, counterMat, stallSpots.length);
+    const q = new THREE.Quaternion(), e2 = new THREE.Euler(), v2 = new THREE.Vector3(), s2 = new THREE.Vector3(1, 1, 1);
+    stallSpots.forEach((sp2, i) => {
+      e2.set(0, sp2[2], 0); q.setFromEuler(e2);
+      v2.set(sp2[0], 1.05, sp2[1]); bI.setMatrixAt(i, new THREE.Matrix4().compose(v2, q, s2));
+      v2.set(sp2[0], 2.22, sp2[1]); rI.setMatrixAt(i, new THREE.Matrix4().compose(v2, q, s2));
+      v2.set(sp2[0], 1.05, sp2[1]); cI.setMatrixAt(i, new THREE.Matrix4().compose(v2, q, s2));
+    });
+    bI.instanceMatrix.needsUpdate = true; rI.instanceMatrix.needsUpdate = true; cI.instanceMatrix.needsUpdate = true;
+    bI.castShadow = true; rI.castShadow = true;
+    g.add(bI); g.add(rI); g.add(cI);
   }
   if (poleSpots.length) {
     const poleGeo = new THREE.CylinderGeometry(0.1, 0.13, 7.4, 5);
@@ -854,7 +996,12 @@ function updateStreaming(cx, cz) {
   const ptx = Math.floor(cx / TILE), ptz = Math.floor(cz / TILE);
   const want = new Set();
   for (let dz = -VIEW_R; dz <= VIEW_R; dz++)
-    for (let dx = -VIEW_R; dx <= VIEW_R; dx++) want.add((ptx + dx) + '_' + (ptz + dz));
+    for (let dx = -VIEW_R; dx <= VIEW_R; dx++) {
+      // diagonal corners sit past the fog wall (their nearest point is 1448 m away), so
+      // loading them only costs triangles
+      if (Math.abs(dx) + Math.abs(dz) > VIEW_R) continue;
+      want.add((ptx + dx) + '_' + (ptz + dz));
+    }
   const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
   const ahead = Math.floor((cx + fx * 900) / TILE) + '_' + Math.floor((cz + fz * 900) / TILE);
   if (EXIST.has(ahead)) want.add(ahead);
@@ -1437,22 +1584,33 @@ async function boot() {
   await Promise.all(first);
   $('#bar i').style.width = '100%';
 
-  // put the rickshaw on a real street, facing along it
-  let best = 1e9, bx = sx, bz = sz, bh = 0;
-  const DRIVABLE = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'service', 'other']);
+  // put the rickshaw on a busy street, not in a courtyard: score every road segment
+  // near the requested start by how many buildings line it, and take the busiest
+  const DRIVABLE = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'service']);
+  let best = -1, bx = sx, bz = sz, bh = 0;
   for (const t of tiles.values()) {
+    const ab = t.aabb;
     for (const entry of t.all) {
       if (!DRIVABLE.has(entry.c)) continue;
       const p = entry.p;
       for (let i = 0; i < p.length - 1; i++) {
         const ax = p[i][0], az = p[i][1], cx2 = p[i + 1][0], cz2 = p[i + 1][1];
+        const len = Math.hypot(cx2 - ax, cz2 - az);
+        if (len < 14) continue;
         const mx = (ax + cx2) / 2, mz = (az + cz2) / 2;
-        const d = Math.hypot(mx - sx, mz - sz);
-        if (d < best) { best = d; bx = mx; bz = mz; bh = Math.atan2(cx2 - ax, cz2 - az); }
+        const far = Math.hypot(mx - sx, mz - sz);
+        if (far > 1600) continue;
+        let n = 0;
+        for (let k = 0; k + 3 < ab.length; k += 4) {
+          const ccx = (ab[k] + ab[k + 2]) / 2, ccz = (ab[k + 1] + ab[k + 3]) / 2;
+          if (Math.abs(ccx - mx) < 34 && Math.abs(ccz - mz) < 34) n++;
+        }
+        const score = n * 3 - far / 400;
+        if (score > best && !collide(mx, mz)) { best = score; bx = mx; bz = mz; bh = Math.atan2(cx2 - ax, cz2 - az); }
       }
     }
   }
-  if (best < 400 && !collide(bx, bz)) { car.pos.set(bx, bz); car.heading = bh; }
+  if (best > -1) { car.pos.set(bx, bz); car.heading = bh; }
   camPos.set(car.pos.x - Math.sin(car.heading) * 12, 7, car.pos.y - Math.cos(car.heading) * 12);
 
   $('#tod').onclick = () => {
