@@ -187,6 +187,7 @@
   var goEl = document.querySelector('#go');
   var errEl = document.querySelector('#err');
   var pct = 0, stallTimer = null;
+  var VER = '20270101a';   // same value in the prefetch and the import, or the bytes download twice
 
   function set(p, msg) {
     if (p > pct) pct = p;
@@ -249,11 +250,11 @@
   set(1, 'بننزّل المحرك… 1%');
   grab('./vendor/three.module.js', 2, 54).then(function () {
     set(56, 'بننزّل اللعبة… 56%');
-    return grab('./js/main.js', 56, 62);
+    return grab('./js/main.js?v=' + VER, 56, 62);
   }).then(function () {
     if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
     set(64, 'بنجهّز الشوارع… 64%');
-    return import('./js/main.js?v=20270101a');
+    return import('./js/main.js?v=' + VER);
   }).catch(function (e) {
     fail('ما قدرنا ننزّل اللعبة: ' + (e && e.message ? e.message : e) +
          ' — اتأكد من النت ودوس حاول تاني.');
