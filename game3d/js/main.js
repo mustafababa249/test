@@ -8,6 +8,7 @@ let LAT0 = 0, LON0 = 0, MX = 1, MZ = 1;
 let CLASSES = [], WIDTHS = {};
 const EXIST = new Set();
 let POIS = [];
+let LANDMARKS = [];
 
 const proj = (lat, lon) => [(lon - LON0) * MX, -(lat - LAT0) * MZ];
 
@@ -325,6 +326,63 @@ for (const [id, key] of [['#gas', 'gas'], ['#brake', 'brake']]) {
   el.addEventListener('pointerleave', off);
 }
 
+// ---------------------------------------------------------------- landmarks
+const lmGroup = new THREE.Group();
+scene.add(lmGroup);
+const matStone = new THREE.MeshLambertMaterial({ color: 0xcdb692 });
+const matMosque = new THREE.MeshLambertMaterial({ color: 0xd8c7a6 });
+const matDome = new THREE.MeshLambertMaterial({ color: 0x8fae9c });
+const matTower = new THREE.MeshLambertMaterial({ color: 0x9fb0b8 });
+const matTowerTop = new THREE.MeshLambertMaterial({ color: 0xb9c6cb });
+const matRing = new THREE.MeshLambertMaterial({ color: 0xbfae8c });
+// heights are estimates: OSM has no height for these, so scale from the category
+const LM_H = { tower: 52, building: 22, mosque: 12, museum: 14, stadium: 12, market: 9, square: 4, park: 4, other: 9, bridge: 0 };
+
+function buildLandmarks() {
+  for (const l of LANDMARKS) {
+    if (l.cat === 'bridge') continue; // the road network already carries the bridge deck
+    const x = (l.lon - LON0) * MX, z = -(l.lat - LAT0) * MZ;
+    const h = l.height_m || LM_H[l.cat] || 9;
+    let node;
+    if (l.cat === 'stadium') {
+      node = new THREE.Mesh(new THREE.TorusGeometry(56, 8, 5, 18), matRing);
+      node.rotation.x = -Math.PI / 2;
+      node.position.set(x, 7, z);
+    } else if (l.cat === 'mosque') {
+      node = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.BoxGeometry(20, 9, 20), matMosque);
+      base.position.y = 4.5; node.add(base);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(8, 12, 7, 0, Math.PI * 2, 0, Math.PI / 2), matDome);
+      dome.position.y = 9; node.add(dome);
+      const min = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.1, 26, 8), matMosque);
+      min.position.set(12, 13, 0); node.add(min);
+      node.position.set(x, 0, z);
+    } else if (l.cat === 'tower') {
+      node = new THREE.Group();
+      const b = new THREE.Mesh(new THREE.BoxGeometry(20, h, 20), matTower);
+      b.position.y = h / 2; node.add(b);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(12, h * 0.2, 12), matTowerTop);
+      top.position.y = h + h * 0.1; node.add(top);
+      node.position.set(x, 0, z);
+    } else {
+      const w = l.cat === 'building' ? 34 : 24;
+      node = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), matStone);
+      node.position.set(x, h / 2, z);
+    }
+    lmGroup.add(node);
+  }
+}
+
+function nearestLandmark() {
+  let best = 1e9, name = '';
+  for (const l of LANDMARKS) {
+    const x = (l.lon - LON0) * MX, z = -(l.lat - LAT0) * MZ;
+    const d = Math.hypot(x - car.pos.x, z - car.pos.y);
+    if (d < best) { best = d; name = l.name_ar || l.name_en || ''; }
+  }
+  return best < 170 ? name : '';
+}
+
 // ---------------------------------------------------------------- collision
 function collide(nx, nz) {
   const r = 1.45;
@@ -468,8 +526,14 @@ function drawMinimap() {
       mm.stroke();
     }
   }
+  mm.fillStyle = 'rgba(224,176,79,.95)';
+  for (const l of LANDMARKS) {
+    const x = ((l.lon - LON0) * MX - cx) * sc + S / 2, z = (-(l.lat - LAT0) * MZ - cz) * sc + S / 2;
+    if (x < 3 || z < 3 || x > S - 3 || z > S - 3) continue;
+    mm.beginPath(); mm.arc(x, z, 2.6, 0, 7); mm.fill();
+  }
   const hx = Math.sin(car.heading), hz = Math.cos(car.heading);
-  mm.fillStyle = '#e0b04f';
+  mm.fillStyle = '#f0c464';
   mm.beginPath();
   mm.moveTo(S / 2 + hx * 9, S / 2 + hz * 9);
   mm.lineTo(S / 2 - hz * 6 - hx * 6, S / 2 + hx * 6 - hz * 6);
@@ -488,7 +552,7 @@ function stepHud(dt) {
   if (mapT > 0.25) { mapT = 0; drawMinimap(); }
   if (lmT > 0.4) {
     lmT = 0;
-    const n = nearestPoi();
+    const n = nearestLandmark() || nearestPoi();
     if (n) { lmEl.textContent = n; lmEl.classList.add('on'); } else lmEl.classList.remove('on');
   }
 }
@@ -504,6 +568,8 @@ async function boot() {
   CLASSES = meta.classes; WIDTHS = meta.widths;
   for (const t of meta.tiles) EXIST.add(t[0] + '_' + t[1]);
   try { POIS = await getJSON('./data/poi.json.gz'); } catch (e) { POIS = []; }
+  try { LANDMARKS = await getJSON('./data/landmarks.json.gz'); } catch (e) { LANDMARKS = []; }
+  buildLandmarks();
 
   const sx = (32.5295 - LON0) * MX, sz = -(15.6060 - LAT0) * MZ;
   car.pos.set(sx, sz);
