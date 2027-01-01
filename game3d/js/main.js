@@ -2298,6 +2298,72 @@ function stepTraffic(dt) {
   trafficMesh.instanceMatrix.needsUpdate = true;
 }
 
+
+// People on the pavements: same trick as the traffic, one InstancedMesh for all of them.
+const PED_N = 26;
+const peds = [];
+let pedMesh = null;
+
+function pedParts() {
+  const shirt = 0xffffff;
+  return [
+    P_BOX(0.40, 0.62, 0.24, shirt, 0, 1.16, 0),          // torso (tinted per instance)
+    P_BOX(0.30, 0.46, 0.22, 0x4a5568, 0, 0.62, 0),        // lower body
+    P_BOX(0.13, 0.50, 0.15, 0x3a3f47, -0.11, 0.26, 0),    // legs
+    P_BOX(0.13, 0.50, 0.15, 0x3a3f47, 0.11, 0.26, 0),
+    P_CYL(0.11, 0.11, 0.11, 6, 0x8a6a4e, 0, 1.56, 0),     // head
+    P_BOX(0.08, 0.44, 0.10, shirt, -0.24, 1.16, 0),       // arms
+    P_BOX(0.08, 0.44, 0.10, shirt, 0.24, 1.16, 0),
+  ];
+}
+
+function initPeds() {
+  const geo = partsGeo(pedParts());
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const m = new THREE.InstancedMesh(geo, mat, PED_N);
+  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  m.frustumCulled = false;
+  const cols = [0xe6e0d4, 0x9fb6c8, 0xb5524a, 0x5f7a63, 0xd9c27a, 0x8a6fa0, 0x4a6a8a];
+  for (let i = 0; i < PED_N; i++) {
+    m.setColorAt(i, new THREE.Color(cols[i % cols.length]));
+    peds.push({ lane: null, s: 0, total: 0, dir: 1, speed: 0.9 + (i % 4) * 0.22, off: 0, side: i % 2 ? 1 : -1, ph: i * 1.7 });
+  }
+  if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  pedMesh = m;
+  scene.add(m);
+}
+
+function stepPeds(dt, tNow) {
+  if (!pedMesh) return;
+  const cx = car.pos.x, cz = car.pos.y;
+  for (let i = 0; i < peds.length; i++) {
+    const pd = peds[i];
+    if (!pd.lane) {
+      const lane = pickLane(cx, cz);
+      if (!lane) { _tm.makeScale(0, 0, 0); pedMesh.setMatrixAt(i, _tm); continue; }
+      pd.lane = lane;
+      pd.total = laneTotal(lane.p);
+      pd.s = Math.random() * pd.total;
+      pd.dir = Math.random() < 0.5 ? 1 : -1;
+      pd.off = (WIDTHS[lane.c] || 7) / 2 + 1.6;
+    }
+    pd.s += pd.speed * pd.dir * dt;
+    if (pd.s > pd.total) pd.s = 0;
+    else if (pd.s < 0) pd.s = pd.total;
+    const pt = lanePoint(pd.lane.p, pd.s);
+    const dx = pt.dx * pd.dir, dz = pt.dz * pd.dir;
+    const px = pt.x - dz * pd.off * pd.side, pz = pt.z + dx * pd.off * pd.side;
+    if (Math.hypot(px - cx, pz - cz) < 6) { _tm.makeScale(0, 0, 0); pedMesh.setMatrixAt(i, _tm); continue; }
+    const bob = Math.abs(Math.sin(tNow * 3.1 + pd.ph)) * 0.06;
+    _te.set(0, Math.atan2(dx, dz), 0);
+    _tq.setFromEuler(_te);
+    _tp.set(px, bob, pz);
+    _tm.compose(_tp, _tq, _tsc);
+    pedMesh.setMatrixAt(i, _tm);
+  }
+  pedMesh.instanceMatrix.needsUpdate = true;
+}
+
 function drawMinimap() {
   const S = 184, R = 340;
   mm.clearRect(0, 0, S, S);
@@ -2480,7 +2546,7 @@ async function boot() {
   go.disabled = false;
   go.innerHTML = ICONS.play + '<span>يلا نمشي</span>';
   go.setAttribute('aria-label', 'ابدأ السواقة');
-  go.onclick = () => { $('#start').style.display = 'none'; running = true; initTraffic(); };
+  go.onclick = () => { $('#start').style.display = 'none'; running = true; initTraffic(); initPeds(); };
 
   updateStreaming(car.pos.x, car.pos.y);
   window.__g = {
@@ -2590,6 +2656,7 @@ function frame(now) {
   const frozen = performance.now() < hitStopUntil;
   if (running && !frozen) { stepCar(dt); updateStreaming(car.pos.x, car.pos.y); }
   stepTraffic(dt);
+  stepPeds(dt, now / 1000);
   propT += dt; if (propT > 0.4) { propT = 0; updatePropLod(car.pos.x, car.pos.y); }
   stepDebris(dt);
   stepFlash();
