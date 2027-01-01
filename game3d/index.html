@@ -24,6 +24,9 @@
     font-size:14px;font-weight:700;opacity:0;transition:opacity .35s;text-align:center;white-space:nowrap;
     overflow:hidden;text-overflow:ellipsis}
   #lm.on{opacity:1}
+  #tod{position:absolute;top:calc(86px + env(safe-area-inset-top));left:12px;pointer-events:auto;
+    background:rgba(20,18,15,.6);border:1px solid rgba(240,225,190,.28);border-radius:12px;padding:7px 12px;
+    font-size:13px;font-weight:700;color:#f3ead8}
   #map{position:absolute;bottom:calc(16px + env(safe-area-inset-bottom));left:12px;width:92px;height:92px;
     border-radius:50%;border:2px solid rgba(240,225,190,.3);background:rgba(18,16,13,.6);overflow:hidden}
   #map canvas{width:100%;height:100%}
@@ -63,6 +66,7 @@
   <div id="speed"><b>0</b><span>كم/س</span></div>
   <div id="street"><small>أنت في</small><span id="stname">—</span></div>
   <div id="lm"></div>
+  <div id="tod">نهار</div>
   <div id="map"><canvas id="mm" width="184" height="184"></canvas></div>
 </div>
 <div id="wheel"><i></i></div>

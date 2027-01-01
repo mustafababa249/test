@@ -20,12 +20,19 @@ renderer.setPixelRatio(pixelRatio);
 renderer.setSize(innerWidth, innerHeight, false);
 
 const HORIZON = 0xe9d6ae;
+const TODS = {
+  day:    { name: 'نهار',  top: 0x6ea6cc, bot: 0xe9d6ae, fog: 0xe9d6ae, sun: 1.25, sunCol: 0xffeecb, hemi: 1.0, ground: 0xc3ad8b, lamp: false },
+  sunset: { name: 'غروب',  top: 0x4a3f66, bot: 0xe8a15e, fog: 0xdda077, sun: 0.8,  sunCol: 0xffb173, hemi: 0.62, ground: 0xb08f6d, lamp: true },
+  night:  { name: 'ليل',   top: 0x080d18, bot: 0x1d2a3d, fog: 0x17202e, sun: 0.16, sunCol: 0x8fa6c9, hemi: 0.3,  ground: 0x5f5749, lamp: true },
+};
+let tod = 'day';
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(HORIZON);
 scene.fog = new THREE.Fog(HORIZON, 340, 1000);
 const camera = new THREE.PerspectiveCamera(64, innerWidth / innerHeight, 0.4, 2600);
 
-scene.add(new THREE.HemisphereLight(0xfff4dc, 0x7a6a4d, 1.0));
+const hemi = new THREE.HemisphereLight(0xfff4dc, 0x7a6a4d, 1.0);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffeecb, 1.25);
 sun.position.set(-0.5, 1, 0.45).normalize();
 scene.add(sun);
@@ -47,6 +54,7 @@ scene.add(sun);
   sky.renderOrder = -10;
   scene.add(sky);
   window.__sky = sky;
+  window.__skyGeo = geo;
 }
 
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(7000, 7000), new THREE.MeshLambertMaterial({ color: 0xc3ad8b }));
@@ -400,6 +408,40 @@ for (const [id, key] of [['#gas', 'gas'], ['#brake', 'brake']]) {
   el.addEventListener('pointerleave', off);
 }
 
+// ---------------------------------------------------------------- time of day
+const headLight = new THREE.PointLight(0xfff0c8, 0, 55, 2);
+scene.add(headLight);
+
+function setSkyColors(topHex, botHex) {
+  const geo = window.__skyGeo;
+  if (!geo) return;
+  const pos = geo.attributes.position;
+  const col = geo.attributes.color;
+  const top = new THREE.Color(topHex), bot = new THREE.Color(botHex);
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i) / 2200;
+    const t = Math.max(0, Math.min(1, (y + 0.15) / 1.1));
+    const c = bot.clone().lerp(top, Math.pow(t, 0.75));
+    col.setXYZ(i, c.r, c.g, c.b);
+  }
+  col.needsUpdate = true;
+}
+
+function applyTod(name) {
+  tod = name;
+  const t = TODS[name];
+  setSkyColors(t.top, t.bot);
+  scene.background = new THREE.Color(t.fog);
+  scene.fog.color.set(t.fog);
+  sun.intensity = t.sun;
+  sun.color.set(t.sunCol);
+  hemi.intensity = t.hemi;
+  ground.material.color.set(t.ground);
+  headLight.intensity = t.lamp ? 2.2 : 0;
+  const el = $('#tod');
+  if (el) el.textContent = t.name;
+}
+
 // ---------------------------------------------------------------- landmarks
 const lmGroup = new THREE.Group();
 scene.add(lmGroup);
@@ -532,6 +574,7 @@ function stepCar(dt) {
   car.speedKmh = Math.abs(car.v) * 3.6;
   carGroup.position.set(nx, 0, nz);
   carGroup.rotation.y = car.heading;
+  headLight.position.set(nx + Math.sin(car.heading) * 7, 1.4, nz + Math.cos(car.heading) * 7);
   carGroup.rotation.z = -steerCmd * 0.045 * Math.min(1, sp / 12);
 }
 
@@ -675,6 +718,11 @@ async function boot() {
   if (best < 400 && !collide(bx, bz)) { car.pos.set(bx, bz); car.heading = bh; }
   camPos.set(car.pos.x - Math.sin(car.heading) * 12, 7, car.pos.y - Math.cos(car.heading) * 12);
 
+  $('#tod').onclick = () => {
+    const order = ['day', 'sunset', 'night'];
+    applyTod(order[(order.indexOf(tod) + 1) % order.length]);
+  };
+  applyTod('day');
   const row = $('#vehRow');
   for (const [k, v] of Object.entries(VEHICLES)) {
     const el = document.createElement('div');
