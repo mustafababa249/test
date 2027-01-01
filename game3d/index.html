@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b1a17">
+<title>دَرْب النيل — سواقة في شوارع الخرطوم</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:#0f0e0c;color:#f3ead8;
+    font-family:"SF Arabic","Noto Naskh Arabic","Segoe UI",system-ui,sans-serif;touch-action:none;user-select:none}
+  #c{display:block;width:100%;height:100%}
+  .hud{position:fixed;inset:0;pointer-events:none;z-index:5}
+  #speed{position:absolute;top:calc(12px + env(safe-area-inset-top));left:12px;text-align:center;
+    background:rgba(20,18,15,.6);border:1px solid rgba(240,225,190,.22);border-radius:14px;padding:6px 12px}
+  #speed b{font-size:28px;font-weight:800;display:block;line-height:1;font-variant-numeric:tabular-nums}
+  #speed span{font-size:11px;opacity:.72}
+  #street{position:absolute;top:calc(14px + env(safe-area-inset-top));right:12px;max-width:52vw;
+    background:rgba(20,18,15,.6);border:1px solid rgba(240,225,190,.22);border-radius:12px;padding:7px 12px;
+    font-size:15px;font-weight:600;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #street small{display:block;font-size:10px;opacity:.6;font-weight:400}
+  #lm{position:absolute;top:calc(86px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+    max-width:70vw;background:rgba(214,166,74,.94);color:#221a0c;border-radius:10px;padding:6px 14px;
+    font-size:14px;font-weight:700;opacity:0;transition:opacity .35s;text-align:center;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  #lm.on{opacity:1}
+  #map{position:absolute;bottom:calc(16px + env(safe-area-inset-bottom));left:12px;width:92px;height:92px;
+    border-radius:50%;border:2px solid rgba(240,225,190,.3);background:rgba(18,16,13,.6);overflow:hidden}
+  #map canvas{width:100%;height:100%}
+  #wheel{position:fixed;bottom:calc(122px + env(safe-area-inset-bottom));left:18px;width:96px;height:96px;
+    border-radius:50%;border:2px solid rgba(240,225,190,.26);background:rgba(20,18,15,.4);pointer-events:none;z-index:6}
+  #wheel i{position:absolute;top:50%;left:50%;width:40px;height:4px;margin:-2px 0 0 -20px;border-radius:2px;background:#e8d8ae;opacity:.85}
+  #steerZone{position:fixed;left:0;bottom:0;width:44%;height:42%;pointer-events:auto;z-index:6}
+  #pedals{position:fixed;right:0;bottom:0;display:flex;flex-direction:column;gap:10px;
+    padding:0 14px calc(16px + env(safe-area-inset-bottom)) 0;pointer-events:auto;z-index:6}
+  .pedal{width:88px;height:70px;border-radius:16px;border:1px solid rgba(240,225,190,.3);
+    background:rgba(20,18,15,.55);color:#f3ead8;font:700 16px/1 inherit;display:flex;align-items:center;justify-content:center;
+    transition:transform .06s,background .1s}
+  .pedal.on{background:rgba(214,166,74,.85);color:#221a0c;transform:scale(.96)}
+  #credit{position:fixed;bottom:calc(3px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+    width:44%;text-align:center;font-size:9px;line-height:1.35;opacity:.6;z-index:7;pointer-events:none;
+    color:#f3ead8;text-shadow:0 1px 3px rgba(0,0,0,.9)}
+  #start{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:12px;background:radial-gradient(circle at 50% 35%,#2b2419,#100e0b 75%);text-align:center;padding:24px}
+  #start h1{margin:0;font-size:38px;letter-spacing:1px;color:#f0d79a;text-shadow:0 2px 18px rgba(214,166,74,.35)}
+  #start p{margin:0;font-size:14px;opacity:.78;line-height:1.7;max-width:340px}
+  #go{margin-top:8px;padding:15px 44px;border-radius:16px;border:0;background:#d6a64a;color:#221a0c;
+    font:800 19px/1 inherit;box-shadow:0 8px 26px rgba(214,166,74,.3)}
+  #go:disabled{opacity:.5;box-shadow:none}
+  #bar{width:210px;height:5px;border-radius:3px;background:rgba(255,255,255,.13);overflow:hidden}
+  #bar i{display:block;height:100%;width:0;background:#d6a64a;transition:width .25s}
+  #err{position:fixed;inset:auto 12px 12px 12px;z-index:30;background:#3a1414;border:1px solid #7a2a2a;
+    color:#ffd9d9;padding:10px;border-radius:10px;font-size:12px;display:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hud">
+  <div id="speed"><b>0</b><span>كم/س</span></div>
+  <div id="street"><small>أنت في</small><span id="stname">—</span></div>
+  <div id="lm"></div>
+  <div id="map"><canvas id="mm" width="184" height="184"></canvas></div>
+</div>
+<div id="wheel"><i></i></div>
+<div id="steerZone"></div>
+<div id="pedals">
+  <div class="pedal" id="gas">بنزين</div>
+  <div class="pedal" id="brake">فرامل</div>
+</div>
+<div id="credit">بيانات الشوارع والمباني © مساهمو OpenStreetMap — ODbL</div>
+<div id="start">
+  <h1>دَرْب النيل</h1>
+  <p>سواقة في شوارع الخرطوم الحقيقية.<br>اسحب بإبهامك الشمال عشان تحرّك، ويمينك بنزين وفرامل.</p>
+  <div id="bar"><i></i></div>
+  <button id="go" disabled>جاري التحميل…</button>
+</div>
+<div id="err"></div>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
