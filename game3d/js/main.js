@@ -1486,11 +1486,21 @@ function physicsStep(st, inp, spec, dt) {
   const rate = Math.abs(target) > Math.abs(prevSteer) ? 4.2 : 7.0;
   st.steer = prevSteer + Math.max(-rate * dt, Math.min(rate * dt, target - prevSteer));
   const sp = Math.abs(st.v);
-  const steerAngle = st.steer * spec.maxSteer / (1 + sp * 0.075);
+  const spN = Math.min(1, sp / 33.3);
+  // lock: 35 degrees at rest down to 8 degrees at 120 km/h, with input^1.6 for feel
+  const lockFactor = 1 - 0.77 * spN;
+  const sIn = Math.sign(st.steer) * Math.pow(Math.abs(st.steer), 1.6);
+  const steerAngle = sIn * spec.maxSteer * lockFactor;
   let yawRate = (st.v / spec.wheelbase) * Math.tan(steerAngle);
-  const cap = spec.latMax / Math.max(sp, 1.5);
-  yawRate = Math.max(-cap, Math.min(cap, yawRate));
-  if (hand) yawRate *= 1.5;
+  // graded grip ceiling: past the limit the tyre gives up gently instead of clipping
+  const capBase = (hand ? 0.55 : 1) * spec.latMax / Math.max(sp, 1.5);
+  const over = Math.abs(yawRate) - capBase;
+  if (over > 0) {
+    // at most 35% past the grip ceiling, so the car slides wide instead of railing round
+    const soft = Math.min(capBase * 0.35, over * 0.15);
+    yawRate = Math.sign(yawRate) * (capBase + soft);
+    st.gripOver = over;
+  } else st.gripOver = 0;
   st.heading += yawRate * dt;
 
   // lateral: grip holds the line; the handbrake lets the back slide
@@ -1500,9 +1510,12 @@ function physicsStep(st, inp, spec, dt) {
   } else {
     st.lat *= Math.max(0, 1 - 11 * dt);
   }
+  // keep a slide inside 25 degrees
+  const latCap = Math.tan(25 * Math.PI / 180) * Math.max(2, Math.abs(st.v));
+  st.lat = Math.max(-latCap, Math.min(latCap, st.lat));
   st.yawRate = yawRate;
   // slip angle: what the tyres are actually doing, published for the audio pass
-  st.slipAngle = Math.abs(st.lat) / Math.max(1.5, Math.abs(st.v)) + (hand ? 0.42 : 0);
+  st.slipAngle = Math.abs(st.lat) / Math.max(1.5, Math.abs(st.v)) + (hand ? 0.30 : 0);
   return st;
 }
 
@@ -1528,7 +1541,7 @@ function stepCar(dt) {
     else if (!collide(nx, car.pos.y)) { nz = car.pos.y; car.v *= 0.45; }
     else { nx = car.pos.x; nz = car.pos.y; car.v *= -0.12; car.lat = 0; }
     const dvHit = Math.abs(vBefore - Math.abs(car.v));
-    if (dvHit > 1.5) { impactSound(Math.min(1, dvHit / 12)); addTrauma(Math.min(0.8, dvHit / 12)); }
+    if (dvHit > 1.5) collideReaction(dvHit, nx, nz);
   }
   if (inWater(nx, nz)) { nx = car.pos.x; nz = car.pos.y; car.v *= -0.15; car.lat = 0; }
   car.pos.set(nx, nz);
@@ -1580,6 +1593,105 @@ function measureVehicle(kind) {
   return out;
 }
 
+
+
+// ---------------------------------------------------------------- collision reaction
+// trauma + hit stop + debris + flash + sound, all driven by one delta-v number
+let hitStopUntil = 0, flashUntil = 0, debrisMesh = null, hitStops = 0, lastHitStopMs = 0, flashes = 0, sounds = 0;
+const DEBRIS_N = 20;
+const deb = { pos: [], vel: [], life: [], active: false, born: 0 };
+
+function ensureDebris() {
+  if (debrisMesh) return;
+  const geo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+  const mat = new THREE.MeshLambertMaterial({ color: 0x9a9488, transparent: true, opacity: 1 });
+  debrisMesh = new THREE.InstancedMesh(geo, mat, DEBRIS_N);
+  debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  debrisMesh.frustumCulled = false;
+  debrisMesh.visible = false;
+  scene.add(debrisMesh);
+  const m = new THREE.Matrix4();
+  m.makeScale(0, 0, 0);
+  for (let i = 0; i < DEBRIS_N; i++) {
+    debrisMesh.setMatrixAt(i, m);
+    deb.pos.push(new THREE.Vector3());
+    deb.vel.push(new THREE.Vector3());
+    deb.life.push(0);
+  }
+  debrisMesh.instanceMatrix.needsUpdate = true;
+}
+
+function spawnDebris(x, z, strength) {
+  ensureDebris();
+  const n = Math.round(12 + strength * 8);
+  deb.active = true; deb.born = performance.now();
+  debrisMesh.visible = true;
+  debrisMesh.material.opacity = 1;
+  for (let i = 0; i < DEBRIS_N; i++) {
+    if (i < n) {
+      deb.pos[i].set(x + (Math.random() - 0.5) * 0.8, 0.7 + Math.random() * 0.8, z + (Math.random() - 0.5) * 0.8);
+      const a = Math.random() * Math.PI * 2, sp2 = 2.2 + Math.random() * 4.5 * (0.5 + strength);
+      deb.vel[i].set(Math.cos(a) * sp2, 2.2 + Math.random() * 3.4, Math.sin(a) * sp2);
+      deb.life[i] = 0.4;
+    } else { deb.life[i] = 0; }
+  }
+}
+
+function stepDebris(dt) {
+  if (!deb.active || !debrisMesh) return;
+  let alive = 0;
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const sc = new THREE.Vector3();
+  for (let i = 0; i < DEBRIS_N; i++) {
+    if (deb.life[i] > 0) {
+      deb.life[i] -= dt;
+      deb.vel[i].y -= 14 * dt;
+      deb.pos[i].addScaledVector(deb.vel[i], dt);
+      if (deb.pos[i].y < 0.08) { deb.pos[i].y = 0.08; deb.vel[i].y *= -0.32; deb.vel[i].x *= 0.7; deb.vel[i].z *= 0.7; }
+      alive++;
+      const k = Math.max(0, deb.life[i] / 0.4);
+      sc.setScalar(0.4 + 0.6 * k);
+      e.set(deb.life[i] * 12, deb.life[i] * 9, 0); q.setFromEuler(e);
+      m.compose(deb.pos[i], q, sc);
+    } else {
+      m.makeScale(0, 0, 0);
+    }
+    debrisMesh.setMatrixAt(i, m);
+  }
+  debrisMesh.instanceMatrix.needsUpdate = true;
+  const age = (performance.now() - deb.born) / 400;
+  debrisMesh.material.opacity = Math.max(0, 1 - age);
+  if (!alive) { deb.active = false; debrisMesh.visible = false; }
+}
+
+function collideReaction(dv, x, z) {
+  const strength = Math.min(1, dv / 12);
+  impactSound(strength); sounds++;
+  addTrauma(Math.min(0.85, strength * 1.1));
+  if (dv > 8) {
+    // hit stop: the simulation freezes, the camera and the audio keep running
+    const ms = 60 + Math.min(30, (dv - 8) * 6);
+    hitStopUntil = performance.now() + ms;
+    hitStops++; lastHitStopMs = Math.round(ms);
+  }
+  spawnDebris(x, z, strength);
+  if (dv > 3.5) { flashUntil = performance.now() + 80; flashes++; }
+  if (navigator.vibrate && dv > 6) { try { navigator.vibrate(Math.round(20 + strength * 60)); } catch (e) {} }
+}
+
+function stepFlash() {
+  if (!flashEl) return;
+  const on = performance.now() < flashUntil;
+  flashEl.style.opacity = on ? '0.12' : '0';
+}
+let flashEl = null;
+{
+  flashEl = document.createElement('div');
+  flashEl.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:#fff;opacity:0;pointer-events:none;z-index:60';
+  document.body.appendChild(flashEl);
+}
 
 // ---------------------------------------------------------------- audio
 // Procedural engine, tyres and wind. No samples: two oscillators through a lowpass,
@@ -1779,6 +1891,17 @@ function stepCamera(dt) {
   camLook.y = smoothDamp(camLook.y, 1.6, camLookVel, 'y', 0.14, dt);
 
   camera.position.copy(camPos);
+  // never let the camera sit inside geometry, even if the car somehow does
+  if (collide(camera.position.x, camera.position.z, 0.4)) {
+    let cx3 = car.pos.x, cz3 = car.pos.y;
+    for (let t = 0.1; t <= 1.0001; t += 0.1) {
+      const px2 = car.pos.x - fx * back * t, pz2 = car.pos.y - fz * back * t;
+      if (collide(px2, pz2, 0.4)) break;
+      cx3 = px2; cz3 = pz2;
+    }
+    camera.position.x = cx3; camera.position.z = cz3;
+    camPos.x = cx3; camPos.z = cz3;
+  }
 
   // trauma shake: squared, from noise, never a sine
   car.trauma = Math.max(0, (car.trauma || 0) - 1.8 * dt);
@@ -2004,6 +2127,35 @@ async function boot() {
     }),
     initAudio: () => { initAudio(); return actx ? actx.state : 'none'; },
     collide: (x, z, r) => collide(x, z, r || 1.45),
+    hitState: () => ({
+      trauma: +(car.trauma || 0).toFixed(3),
+      hitStopMs: Math.max(0, Math.round(hitStopUntil - performance.now())),
+      frozen: performance.now() < hitStopUntil,
+      hitStops, lastHitStopMs, flashes, sounds,
+      debris: deb.active,
+      flash: +(flashEl ? flashEl.style.opacity : 0),
+      slipDeg: +(Math.atan2(Math.abs(car.lat), Math.max(1, Math.abs(car.v))) * 180 / Math.PI).toFixed(1),
+    }),
+    // physics-only run at a fixed step, for the driving acceptance tests
+    physSim: (n, dt, inp) => {
+      const st = { v: car.v, heading: car.heading, lat: car.lat, steer: car.steer || 0 };
+      const spec = VEHICLES[vehicle];
+      const out = { slipMaxDeg: 0, slipEndDeg: 0, yawRate: 0, v: 0, headingDeg: 0, gripOver: 0 };
+      for (let i = 0; i < n; i++) {
+        physicsStep(st, inp, spec, dt);
+        const sd = Math.atan2(Math.abs(st.lat), Math.max(1, Math.abs(st.v))) * 180 / Math.PI;
+        out.slipMaxDeg = Math.max(out.slipMaxDeg, sd);
+        out.gripOver = Math.max(out.gripOver, st.gripOver || 0);
+      }
+      out.slipEndDeg = +(Math.atan2(Math.abs(st.lat), Math.max(1, Math.abs(st.v))) * 180 / Math.PI).toFixed(1);
+      out.slipMaxDeg = +out.slipMaxDeg.toFixed(1);
+      out.v = +st.v.toFixed(2);
+      out.yawRate = +(st.yawRate || 0).toFixed(3);
+      out.headingDeg = +(st.heading * 180 / Math.PI).toFixed(1);
+      out.gripOver = +out.gripOver.toFixed(3);
+      car.steer = st.steer;
+      return out;
+    },
     // headless camera measurement at a fixed step, so the numbers do not depend on the
     // software renderer's frame rate
     camSim: (n, dt, steer) => {
@@ -2060,7 +2212,10 @@ function frame(now) {
     if (f < 28) { lowFpsRuns++; if (lowFpsRuns >= 3 && quality < 2) { degradeQuality(); lowFpsRuns = 0; } }
     else lowFpsRuns = 0;
   }
-  if (running) { stepCar(dt); updateStreaming(car.pos.x, car.pos.y); }
+  const frozen = performance.now() < hitStopUntil;
+  if (running && !frozen) { stepCar(dt); updateStreaming(car.pos.x, car.pos.y); }
+  stepDebris(dt);
+  stepFlash();
   updateAudio(dt);
   stepCamera(dt);
   stepHud(dt);
