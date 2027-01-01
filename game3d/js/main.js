@@ -234,8 +234,8 @@ function makeSignAtlas(shops) {
     g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 3; g.strokeRect(x + 5, y + 5, CW - 10, CH - 10);
     g.fillStyle = (src && src.fg) || pal[1];
     let fs = 74;
-    g.font = 'bold ' + fs + 'px "Noto Kufi Arabic","Noto Sans Arabic",sans-serif';
-    while (g.measureText(name).width > CW - 34 && fs > 22) { fs -= 2; g.font = 'bold ' + fs + 'px "Noto Kufi Arabic","Noto Sans Arabic",sans-serif'; }
+    g.font = 'bold ' + fs + 'px Khat,"Noto Kufi Arabic","Noto Sans Arabic",sans-serif';
+    while (g.measureText(name).width > CW - 34 && fs > 22) { fs -= 2; g.font = 'bold ' + fs + 'px Khat,"Noto Kufi Arabic","Noto Sans Arabic",sans-serif'; }
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(name, x + CW / 2, y + CH / 2 + 2);
     g.fillStyle = 'rgba(255,255,255,0.10)';
@@ -2169,6 +2169,16 @@ async function boot() {
   bldMat.emissive = new THREE.Color(0xffd9a0);
   bldMat.emissiveIntensity = 0;
   bldMat.needsUpdate = true;
+  // the face arrives after the game is playable; when it lands, redraw the signs once
+  if (document.fonts && document.fonts.load) {
+    document.fonts.load('700 40px Khat').then(() => {
+      if (!document.fonts.check('700 40px Khat')) return;
+      signAtlas = makeSignAtlas(SHOPS);
+      signMat.map = signAtlas;
+      signMat.emissiveMap = signAtlas;
+      signMat.needsUpdate = true;
+    }).catch(() => {});
+  }
   landmarkClearZones();
   buildLandmarks();
 
