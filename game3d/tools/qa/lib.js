@@ -6,6 +6,7 @@ const puppeteer = require('puppeteer-core');
 const CHROME = process.env.CHROME || '/usr/bin/google-chrome';
 const URL = process.env.URL || 'http://127.0.0.1:8811/';
 const W = +(process.env.W || 844), H = +(process.env.H || 390);
+const SEED = +(process.env.SEED || 12345);
 const DPR = +(process.env.DPR || 2);
 
 async function open(opts = {}) {
@@ -15,6 +16,12 @@ async function open(opts = {}) {
            '--disable-dev-shm-usage', '--hide-scrollbars', '--autoplay-policy=no-user-gesture-required'],
   });
   const page = await browser.newPage();
+  // Deterministic world: every Math.random() call in the game comes from this sequence,
+  // so two runs with the same SEED place traffic, people and debris identically.
+  await page.evaluateOnNewDocument((seed) => {
+    let s = seed >>> 0;
+    Math.random = function () { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+  }, SEED);
   await page.setViewport({ width: opts.w || W, height: opts.h || H, deviceScaleFactor: DPR, isMobile: true, hasTouch: true });
   if (opts.noCache) {
     const cdp = await page.target().createCDPSession();
@@ -42,4 +49,4 @@ function table(rows) {
   for (const [k, v] of rows) console.log('  ' + pad(k, 34) + v);
 }
 
-module.exports = { open, ready, wait, table, URL, CHROME };
+module.exports = { open, ready, wait, table, URL, CHROME, SEED };
