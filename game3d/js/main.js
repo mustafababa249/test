@@ -1197,13 +1197,15 @@ scene.add(carGroup);
   const g2 = c.getContext('2d');
   // contact shadow only: the sun casts the real one now, so this is the dark line
   // where the tyres meet the road, not a stain under the whole vehicle
-  const grd = g2.createRadialGradient(32, 32, 2, 32, 32, 31);
-  grd.addColorStop(0, 'rgba(0,0,0,0.34)');
-  grd.addColorStop(0.55, 'rgba(0,0,0,0.16)');
-  grd.addColorStop(1, 'rgba(0,0,0,0)');
+  const grd = g2.createRadialGradient(32, 32, 1, 32, 32, 30);
+  grd.addColorStop(0, 'rgba(28,24,18,0.17)');
+  grd.addColorStop(0.42, 'rgba(28,24,18,0.10)');
+  grd.addColorStop(0.72, 'rgba(28,24,18,0.035)');
+  grd.addColorStop(1, 'rgba(28,24,18,0)');
   g2.fillStyle = grd; g2.fillRect(0, 0, 64, 64);
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 3.7),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.9),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false,
+      blending: THREE.NormalBlending, opacity: 1 }));
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.09;
   carShadowPlane = shadow;
@@ -2074,12 +2076,12 @@ function stepCamera(dt) {
   let ax = vx * 0.35, az = vz * 0.35;
   const al = Math.hypot(ax, az);
   if (al > 12) { ax *= 12 / al; az *= 12 / al; }
-  const lookAhead = p ? 14 : 8;
+  const lookAhead = p ? 9 : 8;   // portrait aims down harder: the road matters, the sky does not
   const lookX = car.pos.x + fx * lookAhead + ax + vwx * 0.14;
   const lookZ = car.pos.y + fz * lookAhead + az + vwz * 0.14;
   camLook.x = smoothDamp(camLook.x, lookX, camLookVel, 'x', 0.14, dt);
   camLook.z = smoothDamp(camLook.z, lookZ, camLookVel, 'z', 0.14, dt);
-  camLook.y = smoothDamp(camLook.y, p ? 1.05 : 1.6, camLookVel, 'y', 0.14, dt);
+  camLook.y = smoothDamp(camLook.y, p ? 0.15 : 1.6, camLookVel, 'y', 0.14, dt);
 
   camera.position.copy(camPos);
   // never let the camera sit inside geometry, even if the car somehow does
@@ -2105,6 +2107,8 @@ function stepCamera(dt) {
     camera.position.y += ny2 * tr * 0.35;
   }
   camera.lookAt(camLook);
+  // portrait: pitch the arm down so the horizon sits high and the road fills the frame
+  if (p) camera.rotateX(-0.17);
 
   // field of view per orientation: a portrait phone is narrow horizontally, so it needs a
   // wider vertical field to keep the same slice of road in frame
