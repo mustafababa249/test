@@ -60,10 +60,10 @@ const sun = new THREE.DirectionalLight(0xfff6e8, 2.6);
 sun.position.copy(sunDirFrom(35, 259)).multiplyScalar(260);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
-sun.shadow.camera.left = -110;
-sun.shadow.camera.right = 110;
-sun.shadow.camera.top = 110;
-sun.shadow.camera.bottom = -110;
+sun.shadow.camera.left = -70;
+sun.shadow.camera.right = 70;
+sun.shadow.camera.top = 70;
+sun.shadow.camera.bottom = -70;
 sun.shadow.camera.near = 10;
 sun.shadow.camera.far = 760;
 sun.shadow.bias = -0.0006;
@@ -1061,7 +1061,8 @@ function buildTile(tx, tz, data) {
   }
 
   scene.add(g);
-  tiles.set(tx + '_' + tz, { group: g, aabb, grid, water, named, all, tx, tz, builtAt: [car.pos.x, car.pos.y] });
+  const props = g.children.filter((o) => o.isInstancedMesh);
+  tiles.set(tx + '_' + tz, { group: g, aabb, grid, water, named, all, tx, tz, props, propsOn: true, builtAt: [car.pos.x, car.pos.y] });
 }
 
 function dropTile(key) {
@@ -1102,6 +1103,16 @@ async function loadTile(tx, tz) {
     if (!tiles.has(key)) buildTile(tx, tz, data);
   } catch (e) { /* tile missing: fine */ }
   loading.delete(key);
+}
+
+const PROP_RANGE = 430;
+function updatePropLod(cx, cz) {
+  for (const t of tiles.values()) {
+    if (!t.props || !t.props.length) continue;
+    const tx2 = (t.tx + 0.5) * TILE, tz2 = (t.tz + 0.5) * TILE;
+    const on = Math.hypot(tx2 - cx, tz2 - cz) < PROP_RANGE;
+    if (on !== t.propsOn) { t.propsOn = on; for (const m of t.props) m.visible = on; }
+  }
 }
 
 function updateStreaming(cx, cz) {
@@ -1365,7 +1376,8 @@ function applyTod(name) {
   hemi.intensity = t.keyI * t.ratio;
   SUN_DIR = sunDirFrom(t.elev, t.az);
   const sc2 = sun.shadow.camera;
-  sc2.left = -t.ortho; sc2.right = t.ortho; sc2.top = t.orthoY; sc2.bottom = -t.orthoY;
+  const oX = Math.min(t.ortho, 70), oY = Math.min(t.orthoY, 70);
+  sc2.left = -oX; sc2.right = oX; sc2.top = oY; sc2.bottom = -oY;
   sc2.updateProjectionMatrix();
   ground.material.color.set(t.ground);
   roadMat.color.setScalar(name === 'night' ? 1.6 : 1.0);
@@ -2050,7 +2062,7 @@ function drawMinimap() {
   mm.closePath(); mm.fill();
 }
 
-let hudT = 0, mapT = 0, lmT = 0;
+let hudT = 0, mapT = 0, lmT = 0, propT = 0;
 function stepHud(dt) {
   hudT += dt; mapT += dt; lmT += dt;
   if (hudT > 0.12) {
@@ -2282,8 +2294,12 @@ function frame(now) {
     if (f < 28) { lowFpsRuns++; if (lowFpsRuns >= 3 && quality < 2) { degradeQuality(); lowFpsRuns = 0; } }
     else lowFpsRuns = 0;
   }
+  sun.target.position.set(car.pos.x, 0, car.pos.y);
+  sun.position.copy(SUN_DIR).multiplyScalar(260).add(sun.target.position);
+  sun.target.updateMatrixWorld();
   const frozen = performance.now() < hitStopUntil;
   if (running && !frozen) { stepCar(dt); updateStreaming(car.pos.x, car.pos.y); }
+  propT += dt; if (propT > 0.4) { propT = 0; updatePropLod(car.pos.x, car.pos.y); }
   stepDebris(dt);
   stepFlash();
   updateAudio(dt);
