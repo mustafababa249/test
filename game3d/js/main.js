@@ -1189,6 +1189,7 @@ const VEHICLES = {
 };
 let vehicle = 'rickshaw';
 const carGroup = new THREE.Group();
+let carShadowPlane = null;
 scene.add(carGroup);
 {
   const c = document.createElement('canvas');
@@ -1205,6 +1206,7 @@ scene.add(carGroup);
     new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.09;
+  carShadowPlane = shadow;
   carGroup.add(shadow);
 }
 
@@ -1215,6 +1217,172 @@ function box(w, h, d, color, x, y, z, rot) {
   return m;
 }
 
+// ---------------------------------------------------------------- vehicles
+// Every part is baked into ONE vertex-coloured mesh, so a readable silhouette
+// costs a single draw call instead of twenty.
+const _vm4 = new THREE.Matrix4(), _vq = new THREE.Quaternion(), _ve = new THREE.Euler();
+const _vv = new THREE.Vector3(), _vs = new THREE.Vector3(1, 1, 1), _vc = new THREE.Color();
+
+function trapGeo(wFront, wBack, h, d) {
+  const a = wFront / 2, b = wBack / 2, hy = h / 2, hz = d / 2;
+  const v = [-a, -hy, hz, a, -hy, hz, a, hy, hz, -a, hy, hz,
+             -b, -hy, -hz, b, -hy, -hz, b, hy, -hz, -b, hy, -hz];
+  const idx = [0,1,2, 0,2,3, 5,4,7, 5,7,6, 1,5,6, 1,6,2, 4,0,3, 4,3,7, 3,2,6, 3,6,7, 4,5,1, 4,1,0];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+const P_BOX = (w, h, d, c, x, y, z, rx, ry, rz) => ({ g: new THREE.BoxGeometry(w, h, d), c, x, y, z, rx, ry, rz });
+const P_TRAP = (wf, wb, h, d, c, x, y, z, rx) => ({ g: trapGeo(wf, wb, h, d), c, x, y, z, rx });
+const P_CYL = (r1, r2, h, seg, c, x, y, z, rx, ry, rz) => ({ g: new THREE.CylinderGeometry(r1, r2, h, seg), c, x, y, z, rx, ry, rz });
+
+function partsGeo(parts) {
+  const pos = [], nor = [], col = [];
+  for (const p of parts) {
+    const g = p.g.index ? p.g.toNonIndexed() : p.g;
+    _ve.set(p.rx || 0, p.ry || 0, p.rz || 0);
+    _vq.setFromEuler(_ve);
+    _vv.set(p.x || 0, p.y || 0, p.z || 0);
+    _vm4.compose(_vv, _vq, _vs);
+    g.applyMatrix4(_vm4);
+    const pa = g.attributes.position.array, na = g.attributes.normal.array;
+    _vc.set(p.c);
+    for (let i = 0; i < pa.length; i += 3) {
+      pos.push(pa[i], pa[i + 1], pa[i + 2]);
+      nor.push(na[i], na[i + 1], na[i + 2]);
+      col.push(_vc.r, _vc.g, _vc.b);
+    }
+    g.dispose();
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+const DARKP = 0x2b2b2e, GLASS = 0x9dc0c9, CHROME = 0xb9b3a6, LAMPC = 0xffe9b0;
+
+function wheel(r, w, c, x, z, hub) {
+  const out = [P_CYL(r, r, w, 14, DARKP, x, r, z, 0, 0, Math.PI / 2),
+               P_CYL(r * 0.34, r * 0.34, w + 0.04, 8, hub || CHROME, x, r, z, 0, 0, Math.PI / 2)];
+  return out;
+}
+
+function rickshawParts(col) {
+  return [
+    P_BOX(1.24, 0.12, 2.30, DARKP, 0, 0.40, 0),                    // chassis
+    P_TRAP(1.34, 1.28, 0.64, 1.55, col, 0, 0.74, -0.42),           // passenger body, tapered
+    P_BOX(1.36, 0.44, 1.42, GLASS, 0, 1.18, -0.42),                // window band
+    P_BOX(1.24, 0.46, 0.05, GLASS, 0, 1.20, -1.18),                // rear window
+    P_BOX(1.34, 0.10, 0.08, col, 0, 0.95, -1.20),                  // rear waist rail
+    P_BOX(1.34, 0.08, 1.66, col, 0, 1.46, -0.42),                  // roof
+    P_BOX(0.18, 0.12, 1.66, col, -0.62, 1.41, -0.42, 0, 0, 0.55),  // roof chamfer left
+    P_BOX(0.18, 0.12, 1.66, col, 0.62, 1.41, -0.42, 0, 0, -0.55),  // roof chamfer right
+    P_TRAP(0.94, 1.30, 0.70, 0.82, col, 0, 0.80, 0.62),            // front cowl, narrow nose
+    P_BOX(1.08, 0.62, 0.06, DARKP, 0, 1.12, 0.40, -0.24),          // windscreen frame
+    P_BOX(0.98, 0.52, 0.03, GLASS, 0, 1.12, 0.45, -0.24),          // windscreen glass, raked
+    P_BOX(1.14, 0.14, 0.12, CHROME, 0, 0.52, 1.02),                // front bumper
+    P_CYL(0.13, 0.13, 0.10, 10, LAMPC, 0, 0.84, 1.00, Math.PI / 2),// headlamp
+    P_BOX(0.10, 0.10, 0.06, 0xffcf6a, -0.42, 0.88, 0.98),          // indicator
+    P_BOX(0.10, 0.10, 0.06, 0xffcf6a, 0.42, 0.88, 0.98),
+    P_BOX(0.58, 0.05, 0.05, DARKP, 0, 1.04, 0.26),                 // handlebar
+    P_BOX(0.20, 0.10, 0.05, 0xcc3322, -0.46, 0.90, -1.20),         // tail lamps
+    P_BOX(0.20, 0.10, 0.05, 0xcc3322, 0.46, 0.90, -1.20),
+    ...wheel(0.30, 0.12, col, 0, 1.00, 0xfff2c9),
+    ...wheel(0.32, 0.16, col, -0.62, -0.62),
+    ...wheel(0.32, 0.16, col, 0.62, -0.62),
+  ];
+}
+
+function sedanParts(col, taxi) {
+  const parts = [
+    P_BOX(1.80, 0.54, 4.10, col, 0, 0.68, 0),                       // main body
+    P_TRAP(1.74, 1.68, 0.30, 1.15, col, 0, 1.04, 1.44),             // bonnet, tapered
+    P_TRAP(1.68, 1.74, 0.32, 0.95, col, 0, 1.05, -1.55),            // boot
+    P_TRAP(1.56, 1.68, 0.58, 1.80, col, 0, 1.32, -0.15),            // cabin, narrower roof
+    P_BOX(1.50, 0.50, 0.05, GLASS, 0, 1.30, 0.78, -0.44),           // windscreen
+    P_BOX(1.44, 0.44, 0.05, GLASS, 0, 1.30, -1.08, 0.40),           // rear glass
+    P_BOX(0.05, 0.40, 1.42, GLASS, -0.78, 1.30, -0.15),             // side glass
+    P_BOX(0.05, 0.40, 1.42, GLASS, 0.78, 1.30, -0.15),
+    P_BOX(1.82, 0.16, 0.13, CHROME, 0, 0.52, 2.06),                 // bumpers
+    P_BOX(1.82, 0.16, 0.13, CHROME, 0, 0.52, -2.06),
+    P_BOX(0.26, 0.12, 0.06, LAMPC, -0.62, 0.86, 2.04),              // headlamps
+    P_BOX(0.26, 0.12, 0.06, LAMPC, 0.62, 0.86, 2.04),
+    P_BOX(0.22, 0.10, 0.06, 0xcc3322, -0.62, 0.90, -2.04),          // tail lamps
+    P_BOX(0.22, 0.10, 0.06, 0xcc3322, 0.62, 0.90, -2.04),
+    ...wheel(0.34, 0.20, col, -0.84, 1.32),
+    ...wheel(0.34, 0.20, col, 0.84, 1.32),
+    ...wheel(0.34, 0.20, col, -0.84, -1.32),
+    ...wheel(0.34, 0.20, col, 0.84, -1.32),
+  ];
+  if (taxi) parts.push(P_BOX(0.62, 0.22, 0.26, DARKP, 0, 1.70, -0.10));
+  return parts;
+}
+
+function pickupParts(col) {
+  return [
+    P_BOX(1.86, 0.60, 4.00, col, 0, 0.72, -0.1),
+    P_TRAP(1.78, 1.72, 0.34, 1.05, col, 0, 1.10, 1.40),
+    P_TRAP(1.70, 1.66, 0.62, 1.35, col, 0, 1.36, 0.45),
+    P_BOX(1.58, 0.50, 0.05, GLASS, 0, 1.34, 1.06, -0.42),
+    P_BOX(0.05, 0.40, 1.10, GLASS, -0.80, 1.34, 0.42),
+    P_BOX(0.05, 0.40, 1.10, GLASS, 0.80, 1.34, 0.42),
+    P_BOX(1.80, 0.10, 1.90, 0x5a5a52, 0, 0.98, -1.45),              // bed floor
+    P_BOX(0.10, 0.46, 1.90, col, -0.88, 1.20, -1.45),
+    P_BOX(0.10, 0.46, 1.90, col, 0.88, 1.20, -1.45),
+    P_BOX(1.86, 0.46, 0.10, col, 0, 1.20, -2.38),
+    P_BOX(1.88, 0.16, 0.13, CHROME, 0, 0.52, 1.98),
+    P_BOX(1.88, 0.16, 0.13, CHROME, 0, 0.52, -2.42),
+    P_BOX(0.26, 0.12, 0.06, LAMPC, -0.64, 0.92, 1.96),
+    P_BOX(0.26, 0.12, 0.06, LAMPC, 0.64, 0.92, 1.96),
+    ...wheel(0.36, 0.22, col, -0.88, 1.30),
+    ...wheel(0.36, 0.22, col, 0.88, 1.30),
+    ...wheel(0.36, 0.22, col, -0.88, -1.30),
+    ...wheel(0.36, 0.22, col, 0.88, -1.30),
+  ];
+}
+
+function cartParts(col) {
+  return [
+    P_BOX(1.40, 0.14, 2.30, col, 0, 0.86, 0),
+    P_BOX(1.40, 0.46, 0.12, col, 0, 1.16, -1.06),
+    P_BOX(0.12, 0.92, 1.55, 0x6b5236, -0.54, 1.14, 1.45),
+    P_BOX(0.12, 0.92, 1.55, 0x6b5236, 0.54, 1.14, 1.45),
+    P_BOX(0.52, 0.76, 1.45, 0x6b4b32, 0, 1.18, 2.15),
+    P_BOX(0.34, 0.34, 0.52, 0x5b3f2a, 0, 1.62, 2.86),
+    P_CYL(0.62, 0.62, 0.10, 16, 0x4a3524, -0.86, 0.62, -0.10, 0, 0, Math.PI / 2),
+    P_CYL(0.62, 0.62, 0.10, 16, 0x4a3524, 0.86, 0.62, -0.10, 0, 0, Math.PI / 2),
+    P_CYL(0.18, 0.18, 0.12, 10, 0x8a6a45, -0.86, 0.62, -0.10, 0, 0, Math.PI / 2),
+    P_CYL(0.18, 0.18, 0.12, 10, 0x8a6a45, 0.86, 0.62, -0.10, 0, 0, Math.PI / 2),
+  ];
+}
+
+function shadowCar(group) {
+  group.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.type !== 'PlaneGeometry') o.castShadow = true; });
+}
+
+function buildVehicle(kind) {
+  while (carGroup.children.length) {
+    const c = carGroup.children.pop();
+    if (c === carShadowPlane) continue;
+    if (c.geometry) c.geometry.dispose();
+  }
+  const spec = VEHICLES[kind];
+  let parts;
+  if (kind === 'rickshaw') parts = rickshawParts(spec.color);
+  else if (kind === 'taxi') parts = sedanParts(spec.color, true);
+  else if (kind === 'private') parts = sedanParts(spec.color, false);
+  else if (kind === 'amjad') parts = pickupParts(spec.color);
+  else parts = cartParts(spec.color);
+  const mesh = new THREE.Mesh(partsGeo(parts), carBodyMat);
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  carGroup.add(mesh);
+  if (carShadowPlane) carGroup.add(carShadowPlane);
+}
 
 const ICONS = {
   play: '<svg viewBox="0 0 24 24" width="20" height="20" role="img" aria-label="ابدأ"><path d="M7.6 5.5 17.6 12 7.6 18.5Z" fill="currentColor"/></svg>',
@@ -1232,61 +1400,7 @@ const VEH_SVG = {
   private: '<svg viewBox="0 0 120 44"><path d="M8 30 L10 23 L28 21 L40 11 L80 11 L92 21 L110 23 L112 30 Z" fill="rgba(120,160,190,.35)" stroke="#cfe0ea" stroke-width="2.5"/><rect x="44" y="13" width="14" height="6" fill="#cfe0ea" opacity=".75"/><rect x="62" y="13" width="14" height="6" fill="#cfe0ea" opacity=".75"/><circle cx="32" cy="33" r="7" fill="none" stroke="#cfe0ea" stroke-width="2.5"/><circle cx="88" cy="33" r="7" fill="none" stroke="#cfe0ea" stroke-width="2.5"/></svg>',
 };
 
-function shadowCar(group) {
-  group.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.type !== 'PlaneGeometry') o.castShadow = true; });
-}
 
-function buildVehicle(kind) {
-  while (carGroup.children.length) {
-    const c = carGroup.children.pop();
-    if (c.geometry) c.geometry.dispose();
-  }
-  const spec = VEHICLES[kind];
-  const dark = 0x2b2b2e, glass = 0x9dc0c9;
-  if (kind === 'rickshaw') {
-    carGroup.add(box(1.55, 0.7, 2.5, spec.color, 0, 0.75, 0));
-    carGroup.add(box(1.5, 1.05, 1.7, dark, 0, 1.6, -0.15));
-    carGroup.add(box(1.62, 0.12, 1.9, spec.color, 0, 2.16, -0.15));
-    carGroup.add(box(1.4, 0.55, 0.06, glass, 0, 1.7, 0.72));
-    carGroup.add(box(0.3, 0.18, 0.08, 0xffe9b0, -0.45, 0.8, 1.27));
-    carGroup.add(box(0.3, 0.18, 0.08, 0xffe9b0, 0.45, 0.8, 1.27));
-    for (const [x, z] of [[-0.78, 0.95], [0.78, 0.95], [-0.78, -0.95], [0.78, -0.95]]) {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.22, 10), new THREE.MeshLambertMaterial({ color: dark }));
-      w.rotation.z = Math.PI / 2; w.position.set(x, 0.36, z); carGroup.add(w);
-    }
-  } else if (kind === 'amjad') {
-    carGroup.add(box(1.9, 1.5, 3.9, spec.color, 0, 1.05, -0.2));
-    carGroup.add(box(1.86, 0.9, 1.3, dark, 0, 1.75, 1.35));
-    carGroup.add(box(1.8, 0.5, 0.08, glass, 0, 1.85, 1.95));
-    carGroup.add(box(1.9, 0.3, 3.9, 0x3d6b8a, 0, 0.45, -0.2));
-    for (const [x, z] of [[-0.9, 1.3], [0.9, 1.3], [-0.9, -1.3], [0.9, -1.3]]) {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.26, 10), new THREE.MeshLambertMaterial({ color: dark }));
-      w.rotation.z = Math.PI / 2; w.position.set(x, 0.42, z); carGroup.add(w);
-    }
-  } else if (kind === 'taxi' || kind === 'private') {
-    const body = kind === 'taxi' ? spec.color : spec.color;
-    carGroup.add(box(1.8, 0.62, 4.2, body, 0, 0.72, 0));
-    carGroup.add(box(1.66, 0.62, 2.0, body, 0, 1.3, -0.25));
-    carGroup.add(box(1.5, 0.44, 0.1, glass, 0, 1.32, 0.78));
-    carGroup.add(box(1.5, 0.44, 0.1, glass, 0, 1.32, -1.26));
-    if (kind === 'taxi') carGroup.add(box(0.7, 0.22, 0.3, 0x2b2b2e, 0, 1.68, -0.2));
-    for (const [x, z] of [[-0.86, 1.35], [0.86, 1.35], [-0.86, -1.35], [0.86, -1.35]]) {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 10), new THREE.MeshLambertMaterial({ color: dark }));
-      w.rotation.z = Math.PI / 2; w.position.set(x, 0.36, z); carGroup.add(w);
-    }
-  } else if (kind === 'karro') {
-    carGroup.add(box(1.5, 0.16, 2.4, spec.color, 0, 0.85, 0));
-    carGroup.add(box(1.5, 0.5, 0.12, spec.color, 0, 1.15, -1.1));
-    carGroup.add(box(0.12, 0.9, 1.6, 0x6b5236, -0.55, 1.1, 1.5));
-    carGroup.add(box(0.12, 0.9, 1.6, 0x6b5236, 0.55, 1.1, 1.5));
-    carGroup.add(box(0.55, 0.75, 1.5, 0x6b4b32, 0, 1.15, 2.2));
-    carGroup.add(box(0.35, 0.35, 0.55, 0x5b3f2a, 0, 1.6, 2.9));
-    for (const x of [-0.85, 0.85]) {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.1, 14), new THREE.MeshLambertMaterial({ color: 0x4a3524 }));
-      w.rotation.z = Math.PI / 2; w.position.set(x, 0.62, -0.1); carGroup.add(w);
-    }
-  }
-}
 
 function setVehicle(kind) {
   vehicle = kind;
@@ -1928,9 +2042,11 @@ function stepCamera(dt) {
   const tSpeed = Math.min(1, sp / 33.3);            // 120 km/h reference
   const p = isPortrait();
 
-  // boom: 6.5 m back, 2.6 m up, distance only opens 5% with speed
-  let back = (p ? 5.8 : 6.5) * (1 + 0.05 * tSpeed);
-  const high = (p ? 2.9 : 2.6) + 0.25 * tSpeed;
+  // boom per orientation: a portrait phone has a narrow horizontal field, so the same
+  // 6.5 m fills the frame with car. Portrait pulls the arm back and lifts it, which is
+  // what buys the road ahead; landscape keeps the spec's 6.5 m / 2.6 m.
+  let back = (p ? 9.4 : 6.5) * (1 + 0.05 * tSpeed);
+  const high = (p ? 3.9 : 2.6) + 0.25 * tSpeed;
   const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
 
   // collision: walk the boom in until the point is clear, 0.4 m margin
@@ -1958,11 +2074,12 @@ function stepCamera(dt) {
   let ax = vx * 0.35, az = vz * 0.35;
   const al = Math.hypot(ax, az);
   if (al > 12) { ax *= 12 / al; az *= 12 / al; }
-  const lookX = car.pos.x + fx * 8 + ax + vwx * 0.14;
-  const lookZ = car.pos.y + fz * 8 + az + vwz * 0.14;
+  const lookAhead = p ? 14 : 8;
+  const lookX = car.pos.x + fx * lookAhead + ax + vwx * 0.14;
+  const lookZ = car.pos.y + fz * lookAhead + az + vwz * 0.14;
   camLook.x = smoothDamp(camLook.x, lookX, camLookVel, 'x', 0.14, dt);
   camLook.z = smoothDamp(camLook.z, lookZ, camLookVel, 'z', 0.14, dt);
-  camLook.y = smoothDamp(camLook.y, 1.6, camLookVel, 'y', 0.14, dt);
+  camLook.y = smoothDamp(camLook.y, p ? 1.05 : 1.6, camLookVel, 'y', 0.14, dt);
 
   camera.position.copy(camPos);
   // never let the camera sit inside geometry, even if the car somehow does
@@ -1989,7 +2106,10 @@ function stepCamera(dt) {
   }
   camera.lookAt(camLook);
 
-  const fovT = BASE_FOV + (MAX_FOV - BASE_FOV) * smoothstep(tSpeed);
+  // field of view per orientation: a portrait phone is narrow horizontally, so it needs a
+  // wider vertical field to keep the same slice of road in frame
+  const baseFov = p ? 74 : BASE_FOV, maxFov = p ? 86 : MAX_FOV;
+  const fovT = baseFov + (maxFov - baseFov) * smoothstep(tSpeed);
   if (Math.abs(camera.fov - fovT) > 0.05) { camera.fov = fovT; camera.updateProjectionMatrix(); }
 
   sun.position.set(car.pos.x + SUN_DIR.x * 220, SUN_DIR.y * 220, car.pos.y + SUN_DIR.z * 220);
@@ -2263,7 +2383,7 @@ async function boot() {
 
   updateStreaming(car.pos.x, car.pos.y);
   window.__g = {
-    car, tiles, input, scene, renderer, camera, META: meta, ready: true, fps: 0,
+    car, carGroup, tiles, input, scene, renderer, camera, THREE, META: meta, ready: true, fps: 0,
     drive: (g, b, s) => { input.gas = !!g; input.brake = !!b; input.steer = s || 0; },
     audio: () => ({
       state: actx ? actx.state : 'none',
