@@ -7,7 +7,7 @@
 <title>دَرْب النيل — سواقة في شوارع الخرطوم</title>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{margin:0;height:100%;overflow:hidden;background:#0f0e0c;color:#f3ead8;
+  html,body{margin:0;height:100%;overflow:hidden;background:#0B1A1F;color:#F2E9DA;
     font-family:"SF Arabic","Noto Naskh Arabic","Segoe UI",system-ui,sans-serif;touch-action:none;user-select:none}
   #c{display:block;width:100%;height:100%}
   .hud{position:fixed;inset:0;pointer-events:none;z-index:5}
@@ -51,34 +51,63 @@
   #hand{width:62px;height:62px;font-size:11px;line-height:1.05;align-self:flex-start}
 
   /* ---------- rotate / start ---------- */
-  #rotate{position:fixed;inset:0;z-index:40;display:none;flex-direction:column;align-items:center;justify-content:center;
-    gap:14px;background:#12100c;text-align:center;padding:24px}
-  #rotate .ic{font-size:52px;transform:rotate(90deg);color:#d6a64a}
-  #rotate p{margin:0;font-size:16px;line-height:1.7;opacity:.85;max-width:300px}
-  @media (orientation: portrait){ #rotate{display:flex} #start{display:none} }
   #start{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;
-    background:linear-gradient(160deg,#241d13 0%,#100e0b 55%,#1b1710 100%);padding:14px}
+    background:linear-gradient(165deg,#12303A 0%,#0B1A1F 60%,#12303A 100%);padding:14px}
   .menuWrap{display:flex;flex-direction:column;align-items:center;gap:9px;max-width:760px;width:100%}
   .menuHead{text-align:center}
-  #start h1{margin:0;font-size:40px;letter-spacing:2px;color:#f0d79a;text-shadow:0 3px 22px rgba(214,166,74,.45)}
-  .sub{margin:2px 0 0;font-size:13px;opacity:.7}
+  #start h1{margin:0;font-size:40px;letter-spacing:2px;color:#F2E9DA;text-shadow:0 3px 22px rgba(46,132,150,.45)}
+  .sub{margin:2px 0 0;font-size:13px;color:#D6C6AE;opacity:.9}
   #vehRow{display:flex;gap:8px;justify-content:center;flex-wrap:nowrap;width:100%}
-  .veh{flex:1 1 0;max-width:132px;padding:7px 4px 6px;border-radius:13px;border:1px solid rgba(240,225,190,.2);
-    background:rgba(20,18,15,.6);color:#f3ead8;display:flex;flex-direction:column;align-items:center;gap:2px;
-    font:600 12px/1.2 inherit;transition:border-color .15s,background .15s,transform .12s}
+  .veh{position:relative;flex:1 1 0;max-width:132px;padding:7px 4px 6px;border-radius:13px;
+    border:1.5px solid rgba(214,198,174,.22);background:rgba(11,26,31,.62);color:#D6C6AE;
+    display:flex;flex-direction:column;align-items:center;gap:2px;font:600 12px/1.2 inherit;
+    transition:border-color .16s,background .16s,transform .14s,color .16s}
   .veh svg{width:100%;height:42px;display:block;opacity:.9}
-  .veh.on{border-color:#d6a64a;background:rgba(214,166,74,.16);transform:translateY(-2px)}
+  .veh.on{border-color:#2E8496;background:rgba(23,80,94,.62);color:#F2E9DA;transform:translateY(-3px);
+    box-shadow:0 6px 18px rgba(11,26,31,.55)}
+  .veh.on:after{content:'✓';position:absolute;top:5px;left:7px;font-size:11px;color:#7FC3CE}
+  .veh:active{transform:translateY(-1px) scale(.98)}
   .veh.on svg{opacity:1}
   #todRow{display:flex;gap:7px}
-  .todBtn{padding:7px 16px;border-radius:11px;border:1px solid rgba(240,225,190,.22);background:rgba(20,18,15,.55);
-    color:#f3ead8;font:600 12px/1 inherit}
-  .todBtn.on{border-color:#d6a64a;background:rgba(214,166,74,.85);color:#221a0c}
-  #go{margin-top:4px;padding:14px 54px;border-radius:15px;border:0;background:#d6a64a;color:#221a0c;
-    font:800 19px/1 inherit;box-shadow:0 10px 30px rgba(214,166,74,.32)}
-  #go:disabled{opacity:.45;box-shadow:none}
+  .todBtn{display:flex;align-items:center;gap:6px;padding:7px 14px;border-radius:11px;
+    border:1.5px solid rgba(214,198,174,.22);background:rgba(11,26,31,.6);color:#D6C6AE;font:600 12px/1 inherit;
+    transition:background .15s,border-color .15s,color .15s,transform .1s}
+  .todBtn svg{width:16px;height:16px}
+  .todBtn.on{border-color:#2E8496;background:rgba(23,80,94,.75);color:#F2E9DA}
+  .todBtn:active{transform:scale(.97)}
+  #go{margin-top:4px;padding:14px 46px;border-radius:15px;border:0;background:#E07A2E;color:#0B1A1F;
+    font:800 19px/1 inherit;display:flex;align-items:center;gap:10px;
+    box-shadow:0 10px 30px rgba(224,122,46,.34);transition:transform .1s,background .12s,box-shadow .12s}
+  #go svg{width:20px;height:20px}
+  #go:active:not(:disabled){background:#F2A94B;transform:translateY(1px) scale(.985);box-shadow:0 5px 16px rgba(224,122,46,.3)}
+  #go:disabled{opacity:.45;box-shadow:none;background:#8C7A63}
   .foot{font-size:10px;opacity:.4;margin-top:2px}
   #bar{width:200px;height:4px;border-radius:3px;background:rgba(255,255,255,.13);overflow:hidden}
   #bar i{display:block;height:100%;width:0;background:#d6a64a;transition:width .25s}
+  /* ---------- portrait: playable, not a squeezed landscape ---------- */
+  @media (orientation: portrait){
+    #speed{top:calc(8px + env(safe-area-inset-top));left:8px;padding:3px 9px}
+    #speed b{font-size:21px}
+    #street{max-width:46vw;font-size:12px;padding:4px 10px;left:auto;right:8px;transform:none}
+    #tod{top:calc(8px + env(safe-area-inset-top));left:8px;right:auto;transform:translateY(58px);padding:5px 10px;font-size:11px}
+    #map{top:calc(60px + env(safe-area-inset-top));right:8px;left:auto;width:66px;height:66px}
+    #lm{top:calc(132px + env(safe-area-inset-top));font-size:12px;max-width:80vw}
+    #wheelZone{width:48%;height:46%}
+    #wheel{width:126px;height:126px;left:10px;bottom:calc(10px + env(safe-area-inset-bottom))}
+    #pedals{gap:7px;right:8px;bottom:calc(10px + env(safe-area-inset-bottom))}
+    .pedal{width:70px;height:84px;font-size:13px}
+    #gas{height:96px}
+    #hand{width:56px;height:56px;font-size:10px}
+    #credit{font-size:7px;max-width:92vw;white-space:normal;line-height:1.3;bottom:calc(1px + env(safe-area-inset-bottom))}
+    #start{padding:16px 12px}
+    #start h1{font-size:30px}
+    .sub{font-size:12px}
+    #vehRow{flex-wrap:wrap;gap:7px;max-width:340px}
+    .veh{flex:1 1 30%;max-width:none;padding:6px 3px 5px;font-size:11px}
+    .veh svg{height:34px}
+    #go{padding:13px 40px;font-size:17px}
+    .foot{font-size:9px;text-align:center;max-width:300px}
+  }
   #err{position:fixed;inset:auto 12px 12px 12px;z-index:30;background:#3a1414;border:1px solid #7a2a2a;
     color:#ffd9d9;padding:10px;border-radius:10px;font-size:12px;display:none}
 </style>
@@ -113,8 +142,6 @@
 
 <div id="credit">بيانات الشوارع والمباني © مساهمو OpenStreetMap — ODbL</div>
 
-<div id="rotate">
-  <div class="ic">📱</div>
   <p>لفّ التليفون بالعرض عشان تسوق.<br>اللعبة معمولة لشاشة أفقية.</p>
 </div>
 
@@ -126,9 +153,9 @@
     </div>
     <div id="vehRow"></div>
     <div id="todRow">
-      <button class="todBtn on" data-t="day">نهار</button>
-      <button class="todBtn" data-t="sunset">غروب</button>
-      <button class="todBtn" data-t="night">ليل</button>
+      <button class="todBtn on" data-t="day" aria-label="وقت النهار"></button>
+      <button class="todBtn" data-t="sunset" aria-label="وقت الغروب"></button>
+      <button class="todBtn" data-t="night" aria-label="وقت الليل"></button>
     </div>
     <div id="bar"><i></i></div>
     <button id="go" disabled>جاري التحميل…</button>

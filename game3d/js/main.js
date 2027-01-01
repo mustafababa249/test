@@ -8,6 +8,13 @@ let LAT0 = 0, LON0 = 0, MX = 1, MZ = 1;
 let CLASSES = [], WIDTHS = {};
 const EXIST = new Set();
 let POIS = [];
+let CITY = 'khartoum';
+const CITIES = {
+  khartoum:   { name: 'الخرطوم', start: [15.6060, 32.5295] },
+  port_sudan: { name: 'بورتسودان', start: [19.6155, 37.2165] },
+  wad_madani: { name: 'ودمدني', start: [14.4000, 33.5000] },
+  atbara:     { name: 'عطبرة', start: [17.7050, 34.0100] },
+};
 let LANDMARKS = [];
 
 const proj = (lat, lon) => [(lon - LON0) * MX, -(lat - LAT0) * MZ];
@@ -29,7 +36,8 @@ let tod = 'day';
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(HORIZON);
 scene.fog = new THREE.Fog(HORIZON, 340, 1000);
-const camera = new THREE.PerspectiveCamera(64, innerWidth / innerHeight, 0.4, 2600);
+const isPortrait = () => innerHeight > innerWidth;
+const camera = new THREE.PerspectiveCamera(isPortrait() ? 76 : 64, innerWidth / innerHeight, 0.4, 2600);
 
 const hemi = new THREE.HemisphereLight(0xfff4dc, 0x7a6a4d, 1.0);
 scene.add(hemi);
@@ -185,7 +193,7 @@ function buildTile(tx, tz, data) {
     const flat = r[2];
     const pts = [];
     for (let i = 0; i < flat.length; i += 2) pts.push([ox + flat[i], oz + flat[i + 1]]);
-    all.push(pts);
+    all.push({ p: pts, c: cls });
     if (PAVED.has(cls)) ribbon(rp, rc, pts, w + 4.2, KERB, 0.035);
     ribbon(rp, rc, pts, w, ASPHALT[cls] || ASPHALT.other, 0.06);
     if (LINED.has(cls)) ribbon(rp, rc, pts, 0.4, LINE, 0.075);
@@ -325,7 +333,7 @@ async function loadTile(tx, tz) {
   if (tiles.has(key) || loading.has(key) || !EXIST.has(key)) return;
   loading.add(key);
   try {
-    const data = await getJSON(`./data/tiles/${key}.json.gz`);
+    const data = await getJSON(CITY === 'khartoum' ? `./data/tiles/${key}.json.gz` : `./data/${CITY}/tiles/${key}.json.gz`);
     if (!tiles.has(key)) buildTile(tx, tz, data);
   } catch (e) { /* tile missing: fine */ }
   loading.delete(key);
@@ -393,6 +401,15 @@ function box(w, h, d, color, x, y, z, rot) {
   if (rot) m.rotation.z = rot;
   return m;
 }
+
+
+const ICONS = {
+  play: '<svg viewBox="0 0 24 24" width="20" height="20" role="img" aria-label="ابدأ"><path d="M7.6 5.5 17.6 12 7.6 18.5Z" fill="currentColor"/></svg>',
+  day: '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.3"/><path d="M12 2.4v2.3M12 19.3v2.3M2.4 12h2.3M19.3 12h2.3M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/></g></svg>',
+  sunset: '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2.6 15.4h18.8"/><path d="M7.4 15.4a4.6 4.6 0 0 1 9.2 0"/><path d="M12 4v2.4M5.9 7.4l1.7 1.7M18.1 7.4l-1.7 1.7"/><path d="M5.6 19.8h12.8"/></g></svg>',
+  night: '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 14.8A8.2 8.2 0 1 1 11.2 3.6a6.4 6.4 0 0 0 9 11.2z"/><path d="M18.4 4.6v2.4M17.2 5.8h2.4"/></g></svg>',
+};
+const TOD_LABEL = { day: 'نهار', sunset: 'غروب', night: 'ليل' };
 
 const VEH_SVG = {
   rickshaw: '<svg viewBox="0 0 120 44"><g fill="none" stroke="#e8d8ae" stroke-width="2.5"><circle cx="30" cy="34" r="8"/><circle cx="86" cy="34" r="8"/><path d="M18 26 L22 12 L72 12 L86 26"/><path d="M22 12 L72 12" /></g><path d="M24 26 L84 26" stroke="#d6a64a" stroke-width="3"/></svg>',
@@ -765,8 +782,9 @@ function measureVehicle(kind) {
 const camPos = new THREE.Vector3(0, 7, -12);
 function stepCamera(dt) {
   const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
-  const back = 11.5 + Math.min(7, Math.abs(car.v) * 0.25);
-  const want = new THREE.Vector3(car.pos.x - fx * back, 6.4 + Math.min(1.8, Math.abs(car.v) * 0.04), car.pos.y - fz * back);
+  const p = isPortrait();
+  const back = (p ? 10.0 : 11.5) + Math.min(7, Math.abs(car.v) * 0.25);
+  const want = new THREE.Vector3(car.pos.x - fx * back, (p ? 7.4 : 6.4) + Math.min(1.8, Math.abs(car.v) * 0.04), car.pos.y - fz * back);
   camPos.lerp(want, 1 - Math.exp(-7 * dt));
   camera.position.copy(camPos);
   camera.lookAt(car.pos.x + fx * 10, 1.7, car.pos.y + fz * 10);
@@ -818,7 +836,8 @@ function drawMinimap() {
   mm.lineWidth = 1.3;
   mm.lineCap = 'round';
   for (const t of tiles.values()) {
-    for (const p of t.all) {
+    for (const entry of t.all) {
+      const p = entry.p;
       mm.beginPath();
       for (let i = 0; i < p.length; i++) {
         const x = (p[i][0] - cx) * sc + S / 2, z = (p[i][1] - cz) * sc + S / 2;
@@ -864,16 +883,17 @@ function showErr(msg) {
 }
 
 async function boot() {
-  const meta = await getJSON('./data/index.json.gz');
+  const meta = await getJSON(CITY === 'khartoum' ? './data/index.json.gz' : `./data/${CITY}/index.json.gz`);
   LAT0 = meta.lat0; LON0 = meta.lon0; MX = meta.mx; MZ = meta.mz;
   CLASSES = meta.classes; WIDTHS = meta.widths;
   for (const t of meta.tiles) EXIST.add(t[0] + '_' + t[1]);
   try { POIS = await getJSON('./data/poi.json.gz'); } catch (e) { POIS = []; }
-  try { LANDMARKS = await getJSON('./data/landmarks.json.gz'); } catch (e) { LANDMARKS = []; }
+  try { LANDMARKS = CITY === 'khartoum' ? await getJSON('./data/landmarks.json.gz') : []; } catch (e) { LANDMARKS = []; }
   landmarkClearZones();
   buildLandmarks();
 
-  const sx = (32.5295 - LON0) * MX, sz = -(15.6060 - LAT0) * MZ;
+  const st0 = CITIES[CITY].start;
+  const sx = (st0[1] - LON0) * MX, sz = -(st0[0] - LAT0) * MZ;
   car.pos.set(sx, sz);
 
   const ptx = Math.floor(sx / TILE), ptz = Math.floor(sz / TILE);
@@ -888,8 +908,11 @@ async function boot() {
 
   // put the rickshaw on a real street, facing along it
   let best = 1e9, bx = sx, bz = sz, bh = 0;
+  const DRIVABLE = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'service', 'other']);
   for (const t of tiles.values()) {
-    for (const p of t.all) {
+    for (const entry of t.all) {
+      if (!DRIVABLE.has(entry.c)) continue;
+      const p = entry.p;
       for (let i = 0; i < p.length - 1; i++) {
         const ax = p[i][0], az = p[i][1], cx2 = p[i + 1][0], cz2 = p[i + 1][1];
         const mx = (ax + cx2) / 2, mz = (az + cz2) / 2;
@@ -912,17 +935,28 @@ async function boot() {
     el.className = 'veh' + (k === vehicle ? ' on' : '');
     el.dataset.k = k;
     el.innerHTML = VEH_SVG[k] + '<span>' + v.name + '</span>';
-    el.onclick = () => setVehicle(k);
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
+    el.setAttribute('aria-pressed', k === vehicle ? 'true' : 'false');
+    el.setAttribute('aria-label', 'اختيار ' + v.name);
+    el.onclick = () => {
+      setVehicle(k);
+      document.querySelectorAll('.veh').forEach((c) => c.setAttribute('aria-pressed', c.dataset.k === k ? 'true' : 'false'));
+      if (navigator.vibrate) navigator.vibrate(12);
+    };
     row.appendChild(el);
   }
   document.querySelectorAll('.todBtn').forEach((btn) => {
+    btn.innerHTML = ICONS[btn.dataset.t] + '<span>' + TOD_LABEL[btn.dataset.t] + '</span>';
     btn.onclick = () => {
       applyTod(btn.dataset.t);
       document.querySelectorAll('.todBtn').forEach((b) => b.classList.toggle('on', b === btn));
     };
   });
   const go = $('#go');
-  go.disabled = false; go.textContent = 'يلا نمشي';
+  go.disabled = false;
+  go.innerHTML = ICONS.play + '<span>يلا نمشي</span>';
+  go.setAttribute('aria-label', 'ابدأ السواقة');
   go.onclick = () => { $('#start').style.display = 'none'; running = true; };
 
   updateStreaming(car.pos.x, car.pos.y);
@@ -970,6 +1004,7 @@ function frame(now) {
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
+  camera.fov = isPortrait() ? 76 : 64;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight, false);
 });
