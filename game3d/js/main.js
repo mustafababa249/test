@@ -277,6 +277,7 @@ function buildTile(tx, tz, data) {
     }
     trunkI.instanceMatrix.needsUpdate = true;
     crownI.instanceMatrix.needsUpdate = true;
+    trunkI.userData.foliage = true; crownI.userData.foliage = true;
     g.add(trunkI); g.add(crownI);
   }
 
@@ -937,6 +938,17 @@ async function boot() {
 let running = false;
 let last = performance.now();
 let fpsAcc = 0, fpsN = 0;
+let quality = 0, lowFpsRuns = 0;
+
+function degradeQuality() {
+  quality++;
+  if (quality === 1) {
+    pixelRatio = 1.0;
+    renderer.setPixelRatio(pixelRatio);
+  } else if (quality === 2) {
+    scene.traverse((o) => { if (o.userData && o.userData.foliage) o.visible = false; });
+  }
+}
 
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -946,7 +958,8 @@ function frame(now) {
     const f = fpsN / fpsAcc;
     if (window.__g) window.__g.fps = Math.round(f);
     fpsAcc = 0; fpsN = 0;
-    if (f < 30 && pixelRatio > 1.0) { pixelRatio = 1.0; renderer.setPixelRatio(pixelRatio); }
+    if (f < 28) { lowFpsRuns++; if (lowFpsRuns >= 3 && quality < 2) { degradeQuality(); lowFpsRuns = 0; } }
+    else lowFpsRuns = 0;
   }
   if (running) { stepCar(dt); updateStreaming(car.pos.x, car.pos.y); }
   stepCamera(dt);
