@@ -42,9 +42,9 @@ function sunDirFrom(elevDeg, azDeg) {
 // above the pack's 0.05 (architectural) so the street stays playable on a phone.
 const KI = 1.6;
 const TODS = {
-  day:    { name: 'نهار', key: 0xfff6e8, keyI: 1.15 * KI, fill: 0xbfb9ab, ratio: 0.22, zenith: 0x3d6ea8, horizon: 0xcbd3d4, fog: 0xcfc3ae, fogNear: 200, fogFar: 1200, elev: 35, az: 259, ortho: 110, orthoY: 110, ground: 0xc9b394, lamp: false },
-  sunset: { name: 'غروب', key: 0xff9a3c, keyI: 0.55 * KI, fill: 0x9a8378, ratio: 0.60, zenith: 0x2f4c7a, horizon: 0xe8b98a, fog: 0xe8b98a, fogNear: 150, fogFar: 900, elev: 20, az: 268, ortho: 160, orthoY: 70, ground: 0xc9b394, lamp: false },
-  night:  { name: 'ليل', key: 0x8fa3bf, keyI: 0.30, fill: 0x2b3547, ratio: 0.30, zenith: 0x0b1220, horizon: 0x1b2637, fog: 0x101822, fogNear: 80, fogFar: 500, elev: 50, az: 140, ortho: 110, orthoY: 110, ground: 0x8a7f6d, lamp: true },
+  day:    { name: 'نهار', key: 0xfff3e2, keyI: 1.7, fill: 0xd8d4c8, ratio: 0.50, zenith: 0x3d6ea8, horizon: 0xcbd3d4, fog: 0xe3d6c0, fogNear: 250, fogFar: 1400, elev: 58, az: 235, ortho: 110, orthoY: 110, ground: 0xc9b394, lamp: false },
+  sunset: { name: 'غروب', key: 0xff9a3c, keyI: 1.3, fill: 0xd0a184, ratio: 1.0, zenith: 0x2f4c7a, horizon: 0xe8b98a, fog: 0xe8b98a, fogNear: 220, fogFar: 1100, elev: 24, az: 268, ortho: 160, orthoY: 80, ground: 0xc9b394, lamp: false },
+  night:  { name: 'ليل', key: 0x9fb4d6, keyI: 0.75, fill: 0x4a5f88, ratio: 1.3, zenith: 0x0b1220, horizon: 0x1b2637, fog: 0x1a2434, fogNear: 120, fogFar: 600, elev: 50, az: 140, ortho: 110, orthoY: 110, ground: 0x8a8070, lamp: true },
 };
 let tod = 'day';
 const scene = new THREE.Scene();
@@ -165,9 +165,9 @@ const bldMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.D
 const waterMat = new THREE.MeshLambertMaterial({ color: 0x4a6a63, side: THREE.DoubleSide });
 
 const ASPHALT = {
-  motorway: 0x7a797d, trunk: 0x7d7c80, primary: 0x817f7b, secondary: 0x85827d,
-  tertiary: 0x89857e, residential: 0x8e8980, service: 0x948e83, track: 0xbfae8b,
-  footway: 0xc6b899, pedestrian: 0x9a9184, other: 0x8c867c,
+  motorway: 0x807f83, trunk: 0x838286, primary: 0x878580, secondary: 0x8b8883,
+  tertiary: 0x8f8a84, residential: 0x938d85, service: 0x9a9389, track: 0xbfae8b,
+  footway: 0xc6b899, pedestrian: 0xa2998c, other: 0x918a80,
 };
 const PAVED = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'service']);
 const LINED = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
@@ -741,6 +741,7 @@ function applyTod(name) {
   sc2.left = -t.ortho; sc2.right = t.ortho; sc2.top = t.orthoY; sc2.bottom = -t.orthoY;
   sc2.updateProjectionMatrix();
   ground.material.color.set(t.ground);
+  roadMat.color.setScalar(name === 'night' ? 1.6 : 1.0);
   headLight.intensity = t.lamp ? 2.2 : 0;
   const el = $('#tod');
   if (el) el.textContent = t.name;
@@ -1179,7 +1180,6 @@ addEventListener('resize', () => {
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
 });
 
 boot().then(() => requestAnimationFrame(frame)).catch((e) => {
