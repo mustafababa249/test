@@ -23,6 +23,11 @@
 //   current()         snapshot for the HUD: money, timer, next marker, strikes, best...
 //   missions          the same surface on one object, plus retry/abort/openSheet/effects
 //
+// The delivery passenger is a person, not a marker: a name, where they are going and
+// why, a line getting in, a line getting out, and a complaint if the ride was rough.
+// The tip on an early arrival is carved out of the time bonus, so the economy the user
+// set is untouched.
+//
 // Arabic here is written the way the game is spoken: Egyptian/Sudanese, not formal.
 
 // Every module in this game is imported with a build stamp (?v=...), and the browser
@@ -34,9 +39,9 @@ const STAMP = (() => {
   try { return new URL(import.meta.url).search || ''; } catch (e) { return ''; }
 })();
 
-const THREE = await import('../vendor/three.module.js?v=69ce16f4a8' + STAMP);
+const THREE = await import('../vendor/three.module.js?v=0a56d50350' + STAMP);
 let VEHICLES = null;
-try { VEHICLES = (await import('./vehicle.js?v=69ce16f4a8' + STAMP)).VEHICLES; } catch (e) { VEHICLES = null; }
+try { VEHICLES = (await import('./vehicle.js?v=0a56d50350' + STAMP)).VEHICLES; } catch (e) { VEHICLES = null; }
 
 // ---------------------------------------------------------------- tuning
 const LS_KEY = 'darb.missions.v1';
@@ -68,6 +73,40 @@ const DEFS = [
     need: 'بعد مهمتين',
   },
 ];
+
+// The passenger is a person, not a marker: a name, where they are going and why,
+// one line getting in, one line getting out, and a complaint if the ride was rough.
+// Sudanese, the way the street actually talks — never formal.
+const PASSENGERS = [
+  { name: 'سالم', dest: 'السوق العربي', why: 'يلحق يشتري بضاعة قبل ما السوق يقفل',
+    hello: 'يلا يا زول، أنا مستعجل شديد', thanks: 'الله يخليك، وصلت بدري', rough: 'يا زول سواقتك خشنة، بطني اتقلبت' },
+  { name: 'حسبو', dest: 'المستشفى التعليمي', why: 'رايح يشوف أمه', 
+    hello: 'دقّس على كيفك، الوكت ما بضيق', thanks: 'شكراً يا حبيب، ربنا يبارك فيك', rough: 'خبّطتنا يا زول، بالراحة' },
+  { name: 'تغريد', dest: 'جامعة الخرطوم', why: 'عندها محاضرة', 
+    hello: 'لو سمحت بسرعة، المحاضرة بدت', thanks: 'تسلم، وصلت قبل الوقت', rough: 'كده ما بنوصل، بالراحة شوية' },
+  { name: 'عوض', dest: 'الحاج يوسف', why: 'راجع البيت بعد الشغل', 
+    hello: 'على راحتك، أنا مش مستعجل', thanks: 'الله يديك العافية', rough: 'يا زول الطريق ده كلو خبطات' },
+  { name: 'نضال', dest: 'سوق ليبيا', why: 'رايحة تشتري حاجة للبيت', 
+    hello: 'أنا رايحة سوق ليبيا، تعرف الطريق؟', thanks: 'تسلم يا زول', rough: 'بطني وجعتني من الخبطات' },
+  { name: 'مجتبى', dest: 'المطار القديم', why: 'يلحق رحلة', 
+    hello: 'يا زول أسرع، الطيارة ما بتستنى', thanks: 'وصلت! الله يسترك', rough: 'كده الطيارة طارت' },
+  { name: 'هالة', dest: 'شارع الجمهورية', why: 'عندها موعد', 
+    hello: 'يلا نمشي، عندي موعد', thanks: 'شكراً، وصلت في الوقت', rough: 'الموعد فات بسبب الخبطات' },
+  { name: 'الشفيع', dest: 'الديوم الشرقية', why: 'يرجع من السوق', 
+    hello: 'أهلاً، أنا رايح الديوم', thanks: 'تسلم يا حبيب', rough: 'شكلنا ما بنوصل كده' },
+  { name: 'عثمان', dest: 'بحري', why: 'رايح لخوه', 
+    hello: 'بحري يا زول، ولو تقدر بسرعة', thanks: 'الله يبارك فيك', rough: 'بالراحة، العربية دي بتخبّط' },
+  { name: 'أميرة', dest: 'الرياض', why: 'راجعة من الشغل', 
+    hello: 'الرياض، على راحتك', thanks: 'تسلم، سواقة نضيفة', rough: 'المرة الجاية باخد حافلة' },
+];
+
+let lastPax = -1;
+function pickPassenger() {
+  let i = Math.floor(Math.random() * PASSENGERS.length);
+  if (PASSENGERS.length > 1 && i === lastPax) i = (i + 1) % PASSENGERS.length;
+  lastPax = i;
+  return PASSENGERS[i];
+}
 
 const UPGRADES = [
   { key: 'engine', name: 'الموتور', note: 'تسريع +8% · سرعة قصوى +6%', costs: [300, 700, 1400] },
@@ -590,6 +629,7 @@ export function start(id) {
 
   // ---- delivery: a passenger waiting just up the road
   if (def.type === 'delivery') {
+    run0.pax = pickPassenger();
     let spot = roadTarget(from, 45, 110);
     if (spot && spot.d > 260) spot = null;      // the graph is broken here: use the road under the car
     if (!spot) {
@@ -599,7 +639,7 @@ export function start(id) {
       spot = { i: near, d: 0 };
     }
     {
-      const m = mkMarker(G.x[spot.i], G.z[spot.i], 'pickup', 'الراكب');
+      const m = mkMarker(G.x[spot.i], G.z[spot.i], 'pickup', run0.pax.name);
       run0.markers.push(m); run0.target = m;
     }
     run0.markers[0].name = streetAt(run0.markers[0].x, run0.markers[0].z, M.deps.tiles) || landmarkNear(run0.markers[0].x, run0.markers[0].z);
@@ -781,7 +821,7 @@ function stepMission(run0, kmh, dt) {
           run0.phase = 'drop';
           run0.timed = true;
           run0.timeLeft = run0.def.limit;
-          flashStrip('الراكب ركب');
+          flashStrip(run0.pax.name + ': ' + run0.pax.hello);
         }
       } else {
         m.hold = Math.max(0, m.hold - 2 * dt);
@@ -1102,7 +1142,7 @@ function paintStrip(force) {
   D.title.textContent = run0.def.title;
   D.tag.textContent = run0.def.tag;
   D.sub.textContent = run0.phase === 'pickup' ? run0.def.sub
-    : run0.phase === 'drop' ? (run0.target && run0.target.name ? 'وصّل في ' + run0.target.name : 'وصّل الراكب')
+    : run0.phase === 'drop' ? (run0.pax ? run0.pax.name + ' · ' + run0.pax.dest : (run0.target && run0.target.name ? 'وصّل في ' + run0.target.name : 'وصّل الراكب'))
     : run0.type === 'cleanrun' ? ('خبطات ' + '●'.repeat(run0.strikes) + '○'.repeat(Math.max(0, run0.def.maxStrikes - run0.strikes)))
     : ('لمّيت ' + run0.markers.filter((m) => m.done).length + ' من ' + run0.markers.length);
   D.barFill.style.width = (progressOf(run0) * 100).toFixed(1) + '%';
@@ -1143,20 +1183,37 @@ function showCard(ok, reason, extra) {
   const box = D.cardBox;
   const best = save.best[run0.id];
   const newBest = run0.newBest;
+  const pax = run0.pax;
+  const isDelivery = run0.type === 'delivery';
+  const rough = run0.strikes > 0;
+  // the tip is not new money: it is carved out of the time bonus, so the economy the
+  // user set (base 150 + up to 100 time + 50 clean) is exactly what it was
+  const tip = ok && isDelivery ? Math.min(20, Math.max(0, extra.timeBonus)) : 0;
+
   const rows = [];
   rows.push(['الوقت', fmtTime(run0.elapsed)]);
   if (ok) {
-    rows.push(['بونص الوقت', '+' + fmtNum(extra.timeBonus)]);
+    if (tip > 0) {
+      rows.push(['بقشيش', '+' + fmtNum(tip)]);
+      rows.push(['بونص الوقت', '+' + fmtNum(extra.timeBonus - tip)]);
+    } else {
+      rows.push(['بونص الوقت', '+' + fmtNum(extra.timeBonus)]);
+    }
     rows.push(['بونص نضيف', extra.cleanBonus ? '+' + fmtNum(extra.cleanBonus) : 'مافيش (خبطت ' + run0.strikes + ')']);
   } else {
     rows.push(['اللي خدته', fmtNum(run0.earned) + ' قرش']);
   }
+  if (isDelivery && pax) rows.push(['الراكب', pax.name + ' — ' + pax.why]);
   rows.push(['أحسن وقت', best ? fmtTime(best.t) : '—']);
   rows.push(['قروشك', fmtNum(save.money) + ' قرش']);
 
+  const line = isDelivery && pax
+    ? pax.name + ': ' + (ok && !rough ? pax.thanks : pax.rough)
+    : (WHY[reason] || '');
+
   box.innerHTML =
     '<h2 class="' + (ok ? 'win' : 'lose') + '">' + (ok ? (run0.type === 'delivery' ? 'وصلت!' : 'تمام!') : 'ما كملتش') + '</h2>' +
-    '<div class="msWhy">' + (WHY[reason] || '') + (newBest ? ' · أحسن نتيجة ليك' : '') + '</div>' +
+    '<div class="msWhy">' + line + (newBest ? ' · أحسن نتيجة ليك' : '') + '</div>' +
     '<div class="msBig">' + (ok ? '+' : '') + fmtNum(run0.earned) + ' <small>قرش</small></div>' +
     '<div class="msRows">' + rows.map((r) => '<div class="msRow"><span>' + r[0] + '</span><b>' + r[1] + '</b></div>').join('') + '</div>' +
     '<div class="msBtns">' +

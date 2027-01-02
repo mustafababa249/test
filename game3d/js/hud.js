@@ -67,7 +67,9 @@ function roadAheadHint() {
 }
 
 function drawMinimap() {
-  const S = 184, R = 340;
+  // The canvas is 156x156 in index.html; drawing a 184-wide disc into it pushed the
+  // circle off-centre and left part of the compass showing the 3D scene through it.
+  const S = (mm.canvas && mm.canvas.width) || 156, R = 340;
   mm.clearRect(0, 0, S, S);
   mm.fillStyle = '#171410';
   mm.beginPath(); mm.arc(S / 2, S / 2, S / 2, 0, 7); mm.fill();

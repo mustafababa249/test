@@ -1,8 +1,8 @@
-import * as THREE from '../vendor/three.module.js?v=69ce16f4a8';
-import { S } from './state.js?v=69ce16f4a8';
-import { carBodyMat } from './vehicle.js?v=69ce16f4a8';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE } from './geometry.js?v=69ce16f4a8';
-import { ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=69ce16f4a8';
+import * as THREE from '../vendor/three.module.js?v=0a56d50350';
+import { S } from './state.js?v=0a56d50350';
+import { carBodyMat } from './vehicle.js?v=0a56d50350';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE } from './geometry.js?v=0a56d50350';
+import { ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=0a56d50350';
 
 // ---------------------------------------------------------------- world
 // The city: W.tiles, props and the small builders they share. main.js binds the tile
