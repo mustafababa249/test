@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=0a56d50350';
+import * as THREE from '../vendor/three.module.js';
 import { S } from './state.js?v=0a56d50350';
 import { partsGeo } from './geometry.js?v=0a56d50350';
 import { rickshawParts, sedanParts, pickupParts, cartParts } from './vehicleparts.js?v=0a56d50350';

@@ -25,7 +25,11 @@ let changed = [];
 for (const f of files) {
   const before = src.get(f);
   // './x.js' or './x.js?v=old' -> './x.js?v=stamp'; the vendor file is left alone
-  const after = before.replace(/(['"])(\.\.?\/[^'"?]+\.js)(\?v=[0-9a-f]*)?\1/g, (m, q, p) => q + p + '?v=' + stamp + q);
+  // Local modules get the stamp; the vendor file does not (it never changes, and
+  // stamping it made the browser download three.js twice more under different URLs).
+  // Any existing stamps are collapsed to one, so running this twice is safe.
+  const after = before.replace(/(['"])(\.\.?\/[^'"?]+\.js)((?:\?v=[0-9a-f]*)+)?\1/g,
+    (m, q, p) => (p.includes('vendor/') ? q + p + q : q + p + '?v=' + stamp + q));
   if (after !== before) { fs.writeFileSync(path.join(JS, f), after); changed.push(f); }
 }
 

@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=0a56d50350';
+import * as THREE from '../vendor/three.module.js';
 import { installHud } from './hud.js?v=0a56d50350';
 import { installStreetlife } from './streetlife.js?v=0a56d50350';
 import { S } from './state.js?v=0a56d50350';

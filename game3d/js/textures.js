@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=0a56d50350';
+import * as THREE from '../vendor/three.module.js';
 
 // Procedural textures and the shop-sign atlas. Everything here is drawn on a 2D canvas
 // at boot; nothing is downloaded.

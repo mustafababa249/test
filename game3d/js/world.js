@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=0a56d50350';
+import * as THREE from '../vendor/three.module.js';
 import { S } from './state.js?v=0a56d50350';
 import { carBodyMat } from './vehicle.js?v=0a56d50350';
 import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE } from './geometry.js?v=0a56d50350';

@@ -248,9 +248,8 @@
 
   armStall('بداية التنزيل');
   set(1, 'بننزّل المحرك… 1%');
-  grab('./vendor/three.module.js', 2, 54).then(function () {
+  grab('./js/main.js?v=' + VER, 2, 54).then(function () {
     set(56, 'بننزّل اللعبة… 56%');
-    return grab('./js/main.js?v=' + VER, 56, 62);
   }).then(function () {
     if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
     set(64, 'بنجهّز الشوارع… 64%');

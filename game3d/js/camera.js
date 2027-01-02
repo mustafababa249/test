@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=0a56d50350';
+import * as THREE from '../vendor/three.module.js';
 import { S } from './state.js?v=0a56d50350';
 import { collide, VEHICLES } from './vehicle.js?v=0a56d50350';
 

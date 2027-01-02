@@ -39,7 +39,7 @@ const STAMP = (() => {
   try { return new URL(import.meta.url).search || ''; } catch (e) { return ''; }
 })();
 
-const THREE = await import('../vendor/three.module.js?v=0a56d50350' + STAMP);
+const THREE = await import('../vendor/three.module.js' + STAMP);
 let VEHICLES = null;
 try { VEHICLES = (await import('./vehicle.js?v=0a56d50350' + STAMP)).VEHICLES; } catch (e) { VEHICLES = null; }
 
