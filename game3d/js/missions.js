@@ -742,7 +742,11 @@ function finish(ok, reason) {
     if (run0.id === 'delivery') save.deliveries++;
 
     const best = save.best[run0.id];
-    if (!best || run0.elapsed < best.t) {
+    if (run0.type === 'shaib') {
+      // no clock on this fare, so there is no time to beat — the best is the best pay
+      const pay = Math.round(run0.earned);
+      if (!best || pay > (best.m || 0)) { save.best[run0.id] = { m: pay }; run0.newBest = true; }
+    } else if (!best || run0.elapsed < best.t) {
       save.best[run0.id] = { t: Math.round(run0.elapsed * 10) / 10, m: Math.round(run0.earned) };
       run0.newBest = true;
     }
@@ -1160,10 +1164,11 @@ function missionCard(def) {
   const c = el('div', 'msChip ' + (ok ? 'ready' : 'locked'));
   c.dataset.id = def.id;
   c.title = ok
-    ? (best ? def.title + ' — أحسن ' + fmtTime(best.t) + ' · ' + fmtNum(best.m) + ' قرش' : def.title + ' — لسه ما جربتهاش')
+    ? (best ? def.title + ' — ' + (def.type === 'shaib' ? 'أحسن راحة ' + fmtNum(best.m) + ' قرش'
+                    : 'أحسن ' + fmtTime(best.t) + ' · ' + fmtNum(best.m) + ' قرش') : def.title + ' — لسه ما جربتهاش')
     : def.title + ' — مقفولة، ' + def.need;
   c.innerHTML = '<b>' + def.title + '</b>' +
-    (ok ? (best ? '<small>' + fmtTime(best.t) + '</small>' : '')
+    (ok ? (best ? '<small>' + (def.type === 'shaib' ? fmtNum(best.m) : fmtTime(best.t)) + '</small>' : '')
         : '<small>' + def.need + '</small>');
   if (ok) c.onclick = () => { closeSheet(); start(def.id); };
   else c.onclick = () => openSheet('missions');
@@ -1266,7 +1271,8 @@ function showCard(ok, reason, extra) {
     rows.push(['اللي خدته', fmtNum(run0.earned) + ' قرش']);
   }
   if (isDelivery && pax) rows.push(['الراكب', pax.name + ' — ' + pax.why]);
-  rows.push(['أحسن وقت', best ? fmtTime(best.t) : '—']);
+  rows.push(shaib ? ['أحسن راحة', best ? fmtNum(best.m) + ' قرش' : '—']
+                  : ['أحسن وقت', best ? fmtTime(best.t) : '—']);
   rows.push(['قروشك', fmtNum(save.money) + ' قرش']);
 
   const line = isDelivery && pax
@@ -1309,7 +1315,7 @@ function openSheet(kind) {
       const best = save.best[def.id];
       const r = el('div', 'msRow');
       r.innerHTML = '<b>' + def.title + '</b><span>' +
-        (ok ? (best ? 'أحسن ' + fmtTime(best.t) + ' · ' + fmtNum(best.m) + ' قرش' : 'لسه ما جربتهاش')
+        (ok ? (best ? (def.type === 'shaib' ? 'أحسن راحة ' + fmtNum(best.m) + ' قرش' : 'أحسن ' + fmtTime(best.t) + ' · ' + fmtNum(best.m) + ' قرش') : 'لسه ما جربتهاش')
             : 'مقفولة — ' + def.need) + '</span>';
       if (ok) { r.style.cursor = 'pointer'; r.onclick = () => { closeSheet(); start(def.id); }; }
       rows.appendChild(r);

@@ -89,7 +89,7 @@
     box-shadow:0 10px 30px rgba(224,122,46,.34);transition:transform .1s,background .12s,box-shadow .12s}
   #go svg{width:20px;height:20px}
   #go:active:not(:disabled){background:#F2A94B;transform:translateY(1px) scale(.985);box-shadow:0 5px 16px rgba(224,122,46,.3)}
-  #go:disabled{opacity:.45;box-shadow:none;background:#8C7A63}
+  #go:disabled{opacity:1;box-shadow:none;background:#E07A2E;color:#0B1A1F}
   .foot{font-size:10px;opacity:.4;margin-top:2px}
   #bar{width:200px;height:4px;border-radius:3px;background:rgba(255,255,255,.13);overflow:hidden}
   #bar i{display:block;height:100%;width:0;background:#d6a64a;transition:width .25s}
@@ -191,7 +191,7 @@
   var goEl = document.querySelector('#go');
   var errEl = document.querySelector('#err');
   var pct = 0, stallTimer = null;
-  var VER = 'e76d88c9fd';   // same value in the prefetch and the import, or the bytes download twice
+  var VER = '07349954c3';   // same value in the prefetch and the import, or the bytes download twice
   var MODULES = ["js/audio.js","js/camera.js","js/geometry.js","js/hud.js","js/missions.js","js/state.js","js/streetlife.js","js/textures.js","js/vehicle.js","js/vehicleparts.js","js/world.js"];         // filled by tools/qa/build-hash.js
 
   var indetTimer = null, lastBootMsg = 0, slowStep = 0;
