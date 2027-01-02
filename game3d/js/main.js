@@ -4,6 +4,7 @@ import { installStreetlife } from './streetlife.js';
 import { S } from './state.js';
 import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep } from './vehicle.js';
 import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js';
+import { box, updatePropLod, bindWorldState } from './world.js';
 import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js';
 import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js';
 import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js';
@@ -841,15 +842,6 @@ function drainTiles() {
   updatePropLod(cx, cz);
 }
 
-const PROP_RANGE = 380;
-function updatePropLod(cx, cz) {
-  for (const t of tiles.values()) {
-    if (!t.props || !t.props.length) continue;
-    const tx2 = (t.tx + 0.5) * TILE, tz2 = (t.tz + 0.5) * TILE;
-    const on = Math.hypot(tx2 - cx, tz2 - cz) < PROP_RANGE;
-    if (on !== t.propsOn) { t.propsOn = on; for (const m of t.props) m.visible = on; }
-  }
-}
 
 function updateStreaming(cx, cz) {
   const ptx = Math.floor(cx / TILE), ptz = Math.floor(cz / TILE);
@@ -895,12 +887,6 @@ const car = S.car;   // owned by js/state.js
 scene.add(carGroup);
 initCarShadow();
 
-function box(w, h, d, color, x, y, z, rot) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
-  m.position.set(x, y, z);
-  if (rot) m.rotation.z = rot;
-  return m;
-}
 
 // ---------------------------------------------------------------- vehicles
 // Every part is baked into ONE vertex-coloured mesh, so a readable silhouette
@@ -1694,6 +1680,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
 bindStep({ input, kbd, readKeys, headLight, collideReaction });
 bindCamera({ camera, sun, sunDir: SUN_DIR, ground });
+bindWorldState({ tiles, TILE });
 
 boot().then(() => requestAnimationFrame(frame)).catch((e) => {
   showErr('خطأ في التحميل: ' + e.message);
