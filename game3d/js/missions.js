@@ -809,8 +809,8 @@ function onStrike(drop, wall) {
   }
   // a passenger in the car reacts to what was hit: the street is full of traffic now,
   // and hitting a car is a different thing from scraping a wall
-  if (run0.pax) flashStrip(run0.pax.name + ': ' + (run0.lastHit === 'wall' ? 'خبّطت في الحيطة!' : 'خبّطت العربية دي!'));
-  else flashStrip('خبطة!');
+  if (run0.pax) flashStrip(run0.pax.name + ': ' + (run0.lastHit === 'wall' ? 'خبّطت في الحيطة!' : 'خبّطت العربية دي!'), 1900, 'loud');
+  else flashStrip('خبطة!', 1900, 'loud');
 }
 
 // A near miss: a car passing close and closing on him while he is moving at speed.
@@ -860,8 +860,8 @@ function scared(why) {
   const run0 = M.run;
   if (!run0) return;
   run0.fear++;
-  if (run0.fear >= run0.def.maxFear) { flashStrip(why); finish(false, 'scared'); return; }
-  flashStrip(why);
+  if (run0.fear >= run0.def.maxFear) { flashStrip(why, 1800, 'loud'); finish(false, 'scared'); return; }
+  flashStrip(why, 1600, 'loud');
 }
 
 function tick(dt) {
@@ -1096,6 +1096,10 @@ const CSS = `
 #msStrip .msRight{text-align:center;min-width:52px}
 #msStrip .msClock{font:800 17px/1 'Khat',system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#f0c464}
 #msStrip .msClock.low{color:#E0704E}
+#msStrip .msClock.soon{color:#E8B04B}
+#msStrip.urgent{border-color:rgba(224,112,78,.55);box-shadow:0 8px 24px rgba(224,112,78,.22)}
+#msStrip.urgent .msClock.low{animation:msPulse .9s ease-in-out infinite}
+@keyframes msPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.12);opacity:.82}}
 #msStrip .msDist{font:600 10px/1 inherit;opacity:.75;margin-top:3px}
 #msStrip .msMini{pointer-events:auto;padding:7px 9px;border-radius:10px;border:1px solid rgba(214,198,174,.28);
   background:rgba(20,18,15,.6);color:#F2E9DA;font:700 11px/1 inherit}
@@ -1276,20 +1280,28 @@ function syncMenu() {
   if (D.sheet && D.sheet.classList.contains('on') && D.sheet.dataset.kind === 'missions') openSheet('missions');
 }
 
-let paintT = 0, flashUntil = 0, flashText = '', flashBrief = false;
+let flashUntil = 0, flashText = '', flashBrief = false, flashLoud = false;
+
+// The strip is written every frame, but only the fields whose value changed: a reaction
+// must land in the same frame as the event, and a countdown must not cost 60 writes a
+// second. There is no throttle here — the cache does that job.
+const lastPaint = {};
+function put(node, key, value) {
+  if (!node || lastPaint[key] === value) return;
+  lastPaint[key] = value;
+  node.textContent = value;
+}
 
 function paintStrip(force) {
   if (!domBuilt || !D.strip) return;
   const live = !!(M.st === 'active' && M.run);
-  D.strip.classList.toggle('on', live);
-  if (!live) return;
+  const onNow = D.strip.classList.contains('on');
+  if (live !== onNow) D.strip.classList.toggle('on', live);
+  if (!live) { for (const k in lastPaint) delete lastPaint[k]; return; }
   const now = nowMs();
-  if (!force && now - paintT < 90) return;   // a countdown does not need 60 writes a second
-  paintT = now;
   const run0 = M.run;
-  D.title.textContent = run0.def.title;
-  D.tag.textContent = run0.def.tag;
-  D.sub.textContent = run0.phase === 'pickup' ? run0.def.sub
+
+  const sub = run0.phase === 'pickup' ? run0.def.sub
     : run0.phase === 'drop' ? (run0.type === 'shaib'
         ? run0.pax.name + ' · راحة ' + '●'.repeat(Math.max(0, run0.def.maxFear - run0.fear)) + '○'.repeat(run0.fear)
         : run0.pax ? run0.pax.name + ' · ' + run0.pax.dest
@@ -1297,30 +1309,49 @@ function paintStrip(force) {
     : run0.type === 'cleanrun' ? ('خبطات ' + '●'.repeat(run0.strikes) + '○'.repeat(Math.max(0, run0.def.maxStrikes - run0.strikes)))
     : run0.type === 'shaib' ? ('راحة ' + '●'.repeat(Math.max(0, run0.def.maxFear - run0.fear)) + '○'.repeat(run0.fear))
     : ('لمّيت ' + run0.markers.filter((m) => m.done).length + ' من ' + run0.markers.length);
-  D.barFill.style.width = (progressOf(run0) * 100).toFixed(1) + '%';
-  D.clock.textContent = run0.timed ? fmtTime(run0.timeLeft) : '—';
-  D.clock.classList.toggle('low', run0.timed && run0.timeLeft < 15);
+
+  // pressure: the clock gains a tenth under ten seconds, and the strip says so
+  const clock = !run0.timed ? '—' : (run0.timeLeft < 10 ? run0.timeLeft.toFixed(1) : fmtTime(run0.timeLeft));
   const p = carPos();
-  if (run0.target) {
-    const dist = d2(p.x, p.y, run0.target.x, run0.target.z);
-    D.dist.textContent = fmtDist(dist);
-  } else D.dist.textContent = '—';
+  const dist = run0.target ? fmtDist(d2(p.x, p.y, run0.target.x, run0.target.z)) : '—';
   let hint = '';
   if (now < flashUntil) hint = flashText;
   else if (run0.phase === 'pickup' && run0.target && d2(p.x, p.y, run0.target.x, run0.target.z) < 30) {
     hint = speedKmh() < R.stopKmh ? 'قف ثانية…' : 'قف جوّه';
   }
-  if (hint) {
-    D.sub.textContent = hint;
-    D.sub.style.color = now < flashUntil && flashBrief ? '#F2E9DA' : '#E0704E';
-    D.sub.style.opacity = '1';
-  } else { D.sub.style.color = ''; D.sub.style.opacity = ''; }
-  if (D.strip) D.strip.classList.toggle('brief', now < flashUntil && flashBrief);
+
+  put(D.title, 'title', run0.def.title);
+  put(D.tag, 'tag', run0.def.tag);
+  put(D.sub, 'sub', hint || sub);
+  put(D.clock, 'clock', clock);
+  put(D.dist, 'dist', dist);
+  const bar = (progressOf(run0) * 100).toFixed(1) + '%';
+  if (lastPaint.bar !== bar) { lastPaint.bar = bar; D.barFill.style.width = bar; }
+
+  // colour and urgency, recomputed every frame but written only when the state changes
+  const tone = hint ? (now < flashUntil ? (flashBrief ? 'brief' : (flashLoud ? 'loud' : 'say')) : 'warn') : 'normal';
+  if (lastPaint.tone !== tone) {
+    lastPaint.tone = tone;
+    D.sub.style.color = tone === 'warn' ? '#E0704E' : tone === 'brief' ? '#F2E9DA'
+      : tone === 'loud' ? '#FF8A5C' : tone === 'say' ? '#f0c464' : '';
+    D.sub.style.opacity = tone === 'normal' ? '' : '1';
+    D.sub.style.fontWeight = tone === 'loud' ? '800' : '';
+    D.sub.style.fontSize = tone === 'loud' ? '12.5px' : '';
+    D.strip.classList.toggle('brief', tone === 'brief');
+  }
+  const urg = !run0.timed ? '' : run0.timeLeft < 10 ? 'crit' : run0.timeLeft < 30 ? 'soon' : '';
+  if (lastPaint.urg !== urg) {
+    lastPaint.urg = urg;
+    D.clock.classList.toggle('soon', urg === 'soon');
+    D.clock.classList.toggle('low', urg === 'crit');
+    D.strip.classList.toggle('urgent', !!urg);
+  }
 }
 
 function flashStrip(text, holdMs, kind) {
   flashText = text;
   flashBrief = kind === 'brief';
+  flashLoud = kind === 'loud';
   flashUntil = nowMs() + (holdMs || 1300);
   if (domBuilt && D.sub) {
     D.sub.textContent = text;
