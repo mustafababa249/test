@@ -1,7 +1,8 @@
-import * as THREE from '../vendor/three.module.js?v=a82ad9135e';
-import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=a82ad9135e';
-import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=a82ad9135e';
-import { softDot } from './textures.js?v=a82ad9135e';
+import * as THREE from '../vendor/three.module.js?v=9ac1b31e6f';
+import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=9ac1b31e6f';
+import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=9ac1b31e6f';
+import { softDot } from './textures.js?v=9ac1b31e6f';
+import { obstacles } from './vehicle.js?v=9ac1b31e6f';
 
 // Street life: traffic, people and dust.
 //
@@ -318,7 +319,7 @@ export function installStreetlife(S) {
           route: k.id === 'minibus' ? new THREE.Color(ROUTE_COLS[i % ROUTE_COLS.length]) : null,
           e: -1, s: 0, dir: 1, v: 0, vT: 0, base: 8, lane: 2.4, sw: 0, swT: 0, yaw: 0,
           px: 0, pz: 0, fx: 0, fz: 1, rx: -1, rz: 0, vis: false,
-          hornT: -99, yieldT: 0, uturnT: 0, stuckT: 0, half: k.half,
+          hornT: -99, yieldT: 0, uturnT: 0, stuckT: 0, half: k.half, pinned: false,
         };
         cars.push(c);
         kindCars[k.id].push(c);
@@ -496,6 +497,7 @@ export function installStreetlife(S) {
 
     for (const c of cars) {
       if (c.e < 0) { seat(c, false); continue; }
+      if (c.pinned) { c.v = 0; c.vT = 0; continue; }
       const K = c.K;
       let vT = c.base;
 
@@ -605,6 +607,7 @@ export function installStreetlife(S) {
       c.vis = d2 < VISIBLE_M;
       if (d2 > RESEAT_M && !noReseat) seat(c, true);
     }
+    fillObstacles(px, pz);
     drawTraffic();
   }
 
@@ -674,6 +677,28 @@ export function installStreetlife(S) {
       stickerMesh.count = n;
       stickerMesh.instanceMatrix.needsUpdate = true;
       if (stickerMesh.instanceColor) stickerMesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  // ================================================================ solid for the player
+  // js/vehicle.js keeps one array of {x, z, r} circles that stepCar tests against. Street
+  // life clears and refills it every frame, as its owner asked: no reference is kept
+  // between frames, so a reallocated list is never a stale one. Each car becomes a line
+  // of circles down its own length — one circle per car would let the player drive
+  // through the middle of a 6.4 m minibus.
+  const OBST_R = 1.1, OBST_RANGE = 70;
+  function fillObstacles(px, pz) {
+    obstacles.length = 0;
+    for (const c of cars) {
+      if (c.e < 0) continue;
+      const dx = c.px - px, dz = c.pz - pz;
+      if (dx > OBST_RANGE || dx < -OBST_RANGE || dz > OBST_RANGE || dz < -OBST_RANGE) continue;
+      const span = Math.max(0, c.half - OBST_R);
+      const n = Math.max(1, Math.ceil(span / (OBST_R * 0.9)));
+      for (let i = 0; i <= n; i++) {
+        const o = n === 0 ? 0 : -span + (2 * span * i) / n;
+        obstacles.push({ x: c.px + c.fx * o, z: c.pz + c.fz * o, r: OBST_R });
+      }
     }
   }
 
@@ -991,6 +1016,20 @@ export function installStreetlife(S) {
       return { x: c.px, z: c.pz };
     },
     noReseat: (v) => { noReseat = !!v; },
+    pin: (kind, dist) => {
+      const c = kindCars[kind] && kindCars[kind][0];
+      if (!c) return null;
+      const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+      c.px = car.pos.x + fx * dist; c.pz = car.pos.y + fz * dist;
+      c.fx = fx; c.fz = fz; c.rx = -fz; c.rz = fx;
+      c.yaw = car.heading; c.vis = true; c.v = 0; c.vT = 0; c.base = 0; c.pinned = true;
+      for (const o of cars) if (o !== c) o.vis = false;
+      fillObstacles(car.pos.x, car.pos.y);
+      drawTraffic();
+      return { i: c.idx, x: c.px, z: c.pz, half: c.half };
+    },
+    obstacles: () => obstacles.map((o) => ({ x: +o.x.toFixed(2), z: +o.z.toFixed(2), r: o.r })),
+    free: () => { for (const c of cars) c.pinned = false; },
     counters: () => ({ horns, swerves }),
     resetCounters: () => { horns = 0; swerves = 0; },
   };
