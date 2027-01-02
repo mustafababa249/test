@@ -1548,6 +1548,9 @@ async function boot() {
   window.__g = {
     car, carGroup, tiles, loading, input, scene, renderer, camera, THREE, META: meta, ready: true, fps: 0,
     freeze: () => { HARNESS_FREEZE = true; }, unfreeze: () => { HARNESS_FREEZE = false; },
+    // harness: drive the physics by hand at a fixed step so a test can be exact
+    stepFixed: (dt) => { stepCar(dt); },
+    probe: (x, z, r) => collide(x, z, r),
     drive: (g, b, s) => { input.gas = !!g; input.brake = !!b; input.steer = s || 0; },
     audio: () => ({
       state: actx ? actx.state : 'none',
