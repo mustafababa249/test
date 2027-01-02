@@ -40,7 +40,7 @@ const STAMP = (() => {
   try { return new URL(import.meta.url).search || ''; } catch (e) { return ''; }
 })();
 let VEHICLES = null;
-try { VEHICLES = (await import('./vehicle.js?v=9dffc04785' + STAMP)).VEHICLES; } catch (e) { VEHICLES = null; }
+try { VEHICLES = (await import('./vehicle.js?v=463bb5de59' + STAMP)).VEHICLES; } catch (e) { VEHICLES = null; }
 
 // ---------------------------------------------------------------- tuning
 const LS_KEY = 'darb.missions.v1';

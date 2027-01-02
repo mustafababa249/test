@@ -222,6 +222,10 @@ positions into `obstacles` every frame; `stepCar` tests `collideDynamic`, so a c
 the list stops the player and fires the normal impact reaction. The camera still uses
 the static `collide`, so a passing car never pushes the camera.
 
+**Shared with missions.** `missions.current()` is now read by street life as well as the
+HUD, so it is part of this frozen list too: `{ active, title, progress, score, finished }`.
+Changing that shape breaks two modules at once; tell both specialists in the same message.
+
 **Rules**
 
 - Read the car; never write it. Writing `S.car` from another module is how two writers
