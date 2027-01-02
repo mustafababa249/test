@@ -93,6 +93,10 @@
   .foot{font-size:10px;opacity:.4;margin-top:2px}
   #bar{width:200px;height:4px;border-radius:3px;background:rgba(255,255,255,.13);overflow:hidden}
   #bar i{display:block;height:100%;width:0;background:#d6a64a;transition:width .25s}
+  /* Indeterminate: while the browser fetches the modules we cannot know how far along
+     it is, so the bar moves instead of lying about a percentage. */
+  #bar.indet i{width:38% !important;transition:none;animation:slide 1.15s ease-in-out infinite}
+  @keyframes slide{0%{transform:translateX(-105%)}100%{transform:translateX(265%)}}
   /* ---------- portrait: playable, not a squeezed landscape ---------- */
   @media (orientation: portrait){
     #speed{top:calc(8px + env(safe-area-inset-top));left:8px;padding:3px 9px}
@@ -190,11 +194,32 @@
   var VER = '463bb5de59';   // same value in the prefetch and the import, or the bytes download twice
   var MODULES = ["js/audio.js","js/camera.js","js/geometry.js","js/hud.js","js/missions.js","js/state.js","js/streetlife.js","js/textures.js","js/vehicle.js","js/vehicleparts.js","js/world.js"];         // filled by tools/qa/build-hash.js
 
+  var indetTimer = null, lastBootMsg = 0, slowStep = 0;
+  var slowMsgs = ['بنجهّز المدينة…', 'لحظة، النت بطيء…', 'لسه بننزّل، ما تقفلش الصفحة…'];
+  function startIndet() {
+    var bar = document.getElementById('bar');
+    if (bar) bar.classList.add('indet');
+    if (indetTimer) return;
+    lastBootMsg = Date.now();
+    // The boot's own messages stay while it is making progress; only a long silence
+    // gets the slow-connection line, so the text never fights the real status.
+    indetTimer = setInterval(function () {
+      if (Date.now() - lastBootMsg < 8000) return;
+      slowStep = Math.min(slowStep + 1, slowMsgs.length - 1);
+      goEl.textContent = slowMsgs[slowStep];
+    }, 3000);
+  }
+  function stopIndet() {
+    var bar = document.getElementById('bar');
+    if (bar) bar.classList.remove('indet');
+    if (indetTimer) { clearInterval(indetTimer); indetTimer = null; }
+  }
   function set(p, msg) {
     if (p > pct) pct = p;
     if (pct > 100) pct = 100;
-    barEl.style.width = pct.toFixed(1) + '%';
-    if (msg) goEl.textContent = msg;
+    if (pct < 100) barEl.style.width = pct.toFixed(1) + '%';
+    if (pct >= 100) stopIndet();
+    if (msg) { goEl.textContent = msg; lastBootMsg = Date.now(); slowStep = 0; }
   }
   function fail(msg) {
     if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
@@ -255,6 +280,7 @@
     // here first measured as a second full download (fetch and the module loader keep
     // separate cache entries), so this stays as it is: the bar holds at 64% during
     // that phase, and the stall timer below reports a dead connection.
+    startIndet();
     armStall('تحميل الوحدات');
   }).then(function () {
     if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
