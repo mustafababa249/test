@@ -1,8 +1,9 @@
 import * as THREE from '../vendor/three.module.js';
-import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=48756383f8';
-import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=48756383f8';
-import { softDot } from './textures.js?v=48756383f8';
-import { obstacles } from './vehicle.js?v=48756383f8';
+import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=9909363d95';
+import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=9909363d95';
+import { softDot } from './textures.js?v=9909363d95';
+import { obstacles } from './vehicle.js?v=9909363d95';
+import * as MISSIONS from './missions.js?v=9909363d95';
 
 // Street life: traffic, people and dust.
 //
@@ -371,7 +372,7 @@ export function installStreetlife(S) {
           route: k.id === 'minibus' ? new THREE.Color(ROUTE_COLS[i % ROUTE_COLS.length]) : null,
           e: -1, s: 0, dir: 1, v: 0, vT: 0, base: 8, lane: 2.4, sw: 0, swT: 0, yaw: 0,
           px: 0, pz: 0, fx: 0, fz: 1, rx: -1, rz: 0, vis: false,
-          hornT: -99, yieldT: 0, uturnT: 0, stuckT: 0, half: k.half, pinned: false,
+          hornT: -99, yieldT: 0, uturnT: 0, stuckT: 0, half: k.half, pinned: false, dbl: 0,
         };
         cars.push(c);
         kindCars[k.id].push(c);
@@ -593,9 +594,39 @@ export function installStreetlife(S) {
       J.go = movingI >= 0 ? movingI : bestI;    // a car that is actually moving first
     }
 
+    const JOB = readJob();
+    if (JOB && JOB.active) {
+      // Up to two cars stop near the drop-off and pull in against the kerb. A 7 m street
+      // leaves 4.4 m past one of them and the player needs 2.9 m, so there is a way round;
+      // narrower than 7 m and it is not parked at all.
+      let parked = 0;
+      for (const o of cars) if (o.dbl > clock) parked++;
+      if (parked < 2) {
+        for (const o of cars) {
+          if (o.e < 0 || o.dbl > clock || o.v < 0.5) continue;
+          if (Math.hypot(o.px - JOB.x, o.pz - JOB.z) > 30) continue;
+          const Eo = NET.edges[o.e];
+          if (!Eo || Eo.w < 7) continue;
+          o.dbl = clock + 5 + Math.random() * 3;
+          if (++parked >= 2) break;
+        }
+      }
+    }
     for (const c of cars) {
       if (c.e < 0) { seat(c, false); continue; }
       if (c.pinned) { c.v = 0; c.vT = 0; continue; }
+      if (c.dbl > 0) {
+        if (clock > c.dbl || Math.hypot(c.px - px, c.pz - pz) > 110) { c.dbl = 0; c.v = 0.4; c.swT = 0; }
+        else {
+          c.v = 0; c.vT = 0;
+          const lim = (NET.edges[c.e] ? NET.edges[c.e].w / 2 : 4) - 1.15;
+          c.swT = clamp(lim - c.lane, 0, 1.1);
+          c.sw += (c.swT - c.sw) * Math.min(1, 0.12);
+          updateCarPos(c);
+          c.vis = Math.hypot(c.px - px, c.pz - pz) < VISIBLE_M;
+          continue;
+        }
+      }
       const K = c.K;
       let vT = c.base;
 
@@ -774,6 +805,23 @@ export function installStreetlife(S) {
   // between frames, so a reallocated list is never a stale one. Each car becomes a line
   // of circles down its own length — one circle per car would let the player drive
   // through the middle of a 6.4 m minibus.
+  // What a running job asks of the street. Read through missions.current(), the published
+  // surface, four times a second: it is a snapshot, not a live object. A harness override
+  // lets a test drive the same code path without a mission.
+  let job = null, jobAt = -99, jobOverride = null;
+  function readJob() {
+    if (jobOverride) { job = jobOverride; return job; }
+    if (clock - jobAt < 0.25) return job;
+    jobAt = clock;
+    try {
+      const c = MISSIONS.current ? MISSIONS.current() : null;
+      job = c && c.active && c.next
+        ? { active: true, x: c.next.x, z: c.next.z, timed: !!c.timed, timeLeft: c.timeLeft || 0, timeLimit: c.timeLimit || 0 }
+        : null;
+    } catch (e) { job = null; }
+    return job;
+  }
+
   const OBST_R = 1.1, OBST_RANGE = 70;
   function fillObstacles(px, pz) {
     obstacles.length = 0;
@@ -1267,6 +1315,37 @@ export function installStreetlife(S) {
       return { x: c.px, z: c.pz };
     },
     noReseat: (v) => { noReseat = !!v; },
+    setJob: (j) => { jobOverride = j ? { active: true, x: j.x, z: j.z, timed: !!j.timed, timeLeft: j.timeLeft || 0, timeLimit: j.timeLimit || 0 } : null; },
+    job: () => (job ? { active: job.active, x: Math.round(job.x), z: Math.round(job.z), timed: job.timed } : null),
+    parked: () => cars.filter((c) => c.dbl > clock).length,
+    // the widest free lateral gap across the road at a point, and where it is: "is this
+    // passable" as a number. The player needs 2.9 m.
+    gapAt: (x, z) => {
+      const rd = window.__street.roadAt(x, z);
+      if (!rd) return null;
+      let w = 7;
+      for (const sg of segsNear(x, z, 30)) {
+        const E = NET.edges[sg.e];
+        const q = segProj(E.p[sg.i][0], E.p[sg.i][1], E.p[sg.i + 1][0], E.p[sg.i + 1][1], x, z);
+        if (q.d < 6) w = Math.max(w, E.w);
+      }
+      const rx = -rd.dz, rz = rd.dx, blocked = [];
+      for (const c of cars) {
+        if (c.e < 0) continue;
+        const dx = c.px - x, dz = c.pz - z;
+        if (Math.abs(dx * rd.dx + dz * rd.dz) > 12) continue;
+        const lat = dx * rx + dz * rz;
+        blocked.push([lat - 1.15, lat + 1.15]);
+      }
+      blocked.sort((a, b) => a[0] - b[0]);
+      let free = 0, at = -w / 2, bestLat = 0;
+      for (const b of blocked) {
+        if (b[0] > at) { const g2 = Math.min(b[0], w / 2) - at; if (g2 > free) { free = g2; bestLat = at + g2 / 2; } }
+        at = Math.max(at, b[1]);
+      }
+      if (w / 2 - at > free) { free = w / 2 - at; bestLat = at + (w / 2 - at) / 2; }
+      return { road: +w.toFixed(1), widestGap: +free.toFixed(2), bestLat: +bestLat.toFixed(2) };
+    },
     pin: (kind, dist) => {
       const c = kindCars[kind] && kindCars[kind][0];
       if (!c) return null;
