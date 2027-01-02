@@ -9,7 +9,7 @@
 //     MISSIONS.init({ car, get landmarks() {...}, getStreet: () => ... });
 //     ... in the frame loop:  MISSIONS.update(dt);
 //
-// deps must carry { car, scene, tiles, collide } (plus landmarks and getStreet). There is
+// deps must carry { car, scene, tiles, collide, vehicles } (plus landmarks and getStreet). There is
 // no fallback: if the wiring is wrong init() throws with the missing keys named, so a
 // broken hook stops the game instead of quietly running a mission against a stale world.
 // If update(dt) ever stops arriving, the module's own rAF tick takes over after a
@@ -23,6 +23,11 @@
 //   current()         snapshot for the HUD: money, timer, next marker, strikes, best...
 //   missions          the same surface on one object, plus retry/abort/openSheet/effects
 //
+// Four jobs on the one engine: delivery (a passenger and a drop-off), clean run (five
+// checkpoints, three strikes), pickups (six requests on a running clock) and مشوار
+// الشايب — no clock at all, where the pressure is the old man's nerves: keep it under
+// 45 km/h, do not slide him through a corner, and one knock ends the fare.
+//
 // The delivery passenger is a person, not a marker: a name, where they are going and
 // why, a line getting in, a line getting out, and a complaint if the ride was rough.
 // The tip on an early arrival is carved out of the time bonus, so the economy the user
@@ -32,15 +37,10 @@
 
 import * as THREE from '../vendor/three.module.js';
 
-// vehicle.js is imported with the same build stamp main.js gave this module, so the
-// browser resolves one VEHICLES object, not two: the upgrades have to scale the very
-// spec the physics step reads. Taking the stamp from import.meta.url means it follows
-// whatever stamp the page uses instead of a number that goes stale.
-const STAMP = (() => {
-  try { return new URL(import.meta.url).search || ''; } catch (e) { return ''; }
-})();
-let VEHICLES = null;
-try { VEHICLES = (await import('./vehicle.js?v=463bb5de59' + STAMP)).VEHICLES; } catch (e) { VEHICLES = null; }
+// The vehicle specs arrive in deps (`vehicles`), handed over by main.js from the frozen
+// vehicle API. Nothing here imports vehicle.js, so there is no second copy to worry
+// about and no write into another module's export: this file only scales the spec
+// objects it was given, and the physics step reads those same objects.
 
 // ---------------------------------------------------------------- tuning
 const LS_KEY = 'darb.missions.v1';
@@ -48,7 +48,8 @@ const LS_KEY = 'darb.missions.v1';
 const ECON = { base: 150, timeBonusPerSec: 2, timeBonusCap: 100, clean: 50 };
 
 // the fare is paid as it is earned, so a failed run keeps what it already collected
-const PART = { deliveryPickup: 60, deliveryDrop: 90, cleanCheckpoint: 30, pickupEach: 25 };
+const PART = { deliveryPickup: 60, deliveryDrop: 90, cleanCheckpoint: 30, pickupEach: 25,
+               shaibPickup: 75, shaibDrop: 75 };
 
 const R = { pickup: 9, drop: 11, checkpoint: 13, collect: 10, stopKmh: 5, holdSec: 1.0, moveKmh: 3 };
 
@@ -70,6 +71,15 @@ const DEFS = [
     sub: 'ستة طلبات في الدايرة', limit: 110, count: 6, radius: 700, bonusSec: 5,
     unlock: (s) => s.completed >= 2,
     need: 'بعد مهمتين',
+  },
+  {
+    // no clock at all: the pressure is the passenger's comfort, not the time. The
+    // opposite skill to the other three — slow, smooth, no crash.
+    id: 'shaib', type: 'shaib', title: 'مشوار الشايب', tag: 'مهمة ٤',
+    sub: 'بالراحة عليه', limit: 0, cap: 45, overGrace: 1.2, maxFear: 3,
+    slideLat: 2.2, minD: 700, maxD: 1100, comfort: 100, fearCost: 20,
+    unlock: (s) => s.completed >= 3,
+    need: 'بعد تلات مهام',
   },
 ];
 
@@ -98,6 +108,14 @@ const PASSENGERS = [
   { name: 'أميرة', dest: 'الرياض', why: 'راجعة من الشغل', 
     hello: 'الرياض، على راحتك', thanks: 'تسلم، سواقة نضيفة', rough: 'المرة الجاية باخد حافلة' },
 ];
+
+// the old man is not from the pool: he is the whole point of his mission
+const SHAIB = {
+  name: 'العم عبد الله', dest: 'بيت ابنه', why: 'رايح يقعد مع أولاده',
+  hello: 'بالراحة يا ولدي، أنا كبير وما بحب السرعة',
+  thanks: 'الله يبارك فيك، سواقة هادية والله',
+  rough: 'نزّلني هنا، أنا خايف',
+};
 
 let lastPax = -1;
 function pickPassenger() {
@@ -148,9 +166,10 @@ function persist() {
 // every physics step, so scaling the spec object is enough — no edit to that file.
 const BASE_SPEC = {};
 function applyUpgrades() {
-  if (!VEHICLES) return;
-  for (const k in VEHICLES) {
-    const s = VEHICLES[k];
+  const vehicles = M.deps && M.deps.vehicles;
+  if (!vehicles) return;
+  for (const k in vehicles) {
+    const s = vehicles[k];
     if (!BASE_SPEC[k]) BASE_SPEC[k] = { accel: s.accel, max: s.max, brakeDecel: s.brakeDecel, latMax: s.latMax };
     const b = BASE_SPEC[k], u = save.upgrades;
     s.accel = b.accel * Math.pow(1.08, u.engine);
@@ -553,10 +572,10 @@ export const state = { active: false, title: '', progress: 0, score: 0, finished
 
 // The four things the engine cannot run without. A missing one is a wiring bug, and it
 // is named out loud rather than papered over with a guess.
-const REQUIRED = ['car', 'scene', 'tiles', 'collide'];
+const REQUIRED = ['car', 'scene', 'tiles', 'collide', 'vehicles'];
 
 function depsReady() {
-  return !!(M.deps && M.deps.car && M.deps.scene && M.deps.tiles && M.deps.collide);
+  return !!(M.deps && M.deps.car && M.deps.scene && M.deps.tiles && M.deps.collide && M.deps.vehicles);
 }
 
 export function init(deps) {
@@ -564,7 +583,7 @@ export function init(deps) {
   const missing = REQUIRED.filter((k) => !deps[k]);
   if (missing.length) {
     throw new Error('missions.init(): missing ' + missing.join(', ') +
-      ' — deps must be { car, scene, tiles, collide } (the HUD strip and markers cannot work without them)');
+      ' — deps must be { car, scene, tiles, collide, vehicles } (markers, the strip and the upgrades cannot work without them)');
   }
   M.deps = M.deps ? Object.assign(M.deps, deps) : Object.assign({}, deps);
   ensureMarkers(M.deps.scene);
@@ -592,7 +611,7 @@ function startGameIfMenuOpen() {
 
 export function start(id) {
   if (!depsReady()) {
-    noStart('المهام مش متوصّلة باللعبة. قول للمهندس: init ناقصه scene أو tiles أو collide.');
+    noStart('المهام مش متوصّلة باللعبة. قول للمهندس: init ناقصه scene أو tiles أو collide أو vehicles.');
     return { ok: false, reason: 'not-ready' };
   }
   const def = DEFS.find((d) => d.id === id);
@@ -607,15 +626,16 @@ export function start(id) {
   const run0 = {
     def, type: def.type, id: def.id,
     markers: [], target: null,
-    timeLeft: def.limit, timed: def.type !== 'delivery', moving: false,
+    timeLeft: def.limit, timed: def.type !== 'delivery' && def.type !== 'shaib', moving: false,
     strikes: 0, earned: 0, phase: '', simT: 0, sinceStrike: 99,
+    fear: 0, over: 0, slide: 0, comfort: null,
     prevV: Math.abs(M.deps.car.v || 0), finished: false, elapsed: 0,
     bonus: 0,
   };
 
-  // ---- delivery: a passenger waiting just up the road
-  if (def.type === 'delivery') {
-    run0.pax = pickPassenger();
+  // ---- delivery and the old man's fare: a passenger waiting just up the road
+  if (def.type === 'delivery' || def.type === 'shaib') {
+    run0.pax = def.type === 'shaib' ? SHAIB : pickPassenger();
     let spot = roadTarget(from, 45, 110);
     if (spot && spot.d > 260) spot = null;      // the graph is broken here: use the road under the car
     if (!spot) {
@@ -706,8 +726,13 @@ function finish(ok, reason) {
 
   let timeBonus = 0, cleanBonus = 0;
   if (ok) {
-    timeBonus = Math.min(ECON.timeBonusCap, Math.max(0, Math.round(run0.timeLeft * ECON.timeBonusPerSec)));
-    cleanBonus = run0.strikes === 0 ? ECON.clean : 0;
+    if (run0.type === 'shaib') {
+      run0.comfort = Math.max(0, run0.def.comfort - run0.def.fearCost * run0.fear);
+      timeBonus = run0.comfort;         // shown as الراحة on the card, same money
+    } else {
+      timeBonus = Math.min(ECON.timeBonusCap, Math.max(0, Math.round(run0.timeLeft * ECON.timeBonusPerSec)));
+      cleanBonus = run0.strikes === 0 ? ECON.clean : 0;
+    }
     const add = timeBonus + cleanBonus;
     run0.bonus = add;
     run0.earned += add;
@@ -735,11 +760,20 @@ function onStrike(drop) {
   if (run0.sinceStrike < 0.7) return;      // one crash cannot bill twice
   run0.sinceStrike = 0;
   run0.strikes++;
+  if (run0.type === 'shaib') { finish(false, 'crash'); return; }   // one knock and he gets out
   if (run0.type === 'cleanrun') {
     run0.timeLeft = Math.max(0, run0.timeLeft - run0.def.strikeSec);
     if (run0.strikes >= run0.def.maxStrikes) { finish(false, 'strikes'); return; }
   }
   flashStrip('خبطة!');
+}
+
+function scared(why) {
+  const run0 = M.run;
+  if (!run0) return;
+  run0.fear++;
+  if (run0.fear >= run0.def.maxFear) { flashStrip(why); finish(false, 'scared'); return; }
+  flashStrip(why);
 }
 
 function tick(dt) {
@@ -757,10 +791,32 @@ function tick(dt) {
     // the run's own clock: the same dt that drains the timer, so the two agree
     if (run0.moving) { run0.simT += dt; run0.sinceStrike += dt; }
 
-    // a collision reads as the car losing most of its speed in a single frame
-    if (run0.moving) {
+    // a collision reads as the car losing most of its speed in a single frame. A car
+    // that jumped tens of metres in one frame was moved, not driven (spawn, harness,
+    // respawn): that is not a crash and must not be billed as one.
+    const px = M.deps.car.pos.x, pz = M.deps.car.pos.y;
+    if (run0.lastX !== undefined && Math.hypot(px - run0.lastX, pz - run0.lastZ) > 40) {
+      run0.prevV = v; run0.sinceStrike = 99;
+    } else if (run0.moving) {
       const drop = run0.prevV - v;
       if (drop > 1.5 && v < run0.prevV * 0.75) onStrike(drop);
+    }
+    run0.lastX = px; run0.lastZ = pz;
+
+    // the old man's fare: nothing to beat but his nerves
+    if (run0.type === 'shaib' && run0.moving && run0.phase === 'drop' && M.st === 'active') {
+      if (kmh > run0.def.cap) {
+        run0.over += dt;
+        if (run0.over > run0.def.overGrace) { run0.over = 0; scared('بالراحة يا ولدي، أنا خايف'); }
+      } else run0.over = Math.max(0, run0.over - dt * 2);
+      // the brake pedal is on/off in this game, so every stop is the same decel and a
+      // "hard braking" rule would fire on every press. What actually throws a passenger
+      // around is the car sliding sideways through a corner — the vehicle publishes it.
+      const lat = Math.abs(M.deps.car.lat || 0);
+      if (lat > run0.def.slideLat) {
+        run0.slide += dt;
+        if (run0.slide > 0.45) { run0.slide = 0; scared('بالراحة في المنعطف، بطني'); }
+      } else run0.slide = Math.max(0, run0.slide - dt);
     }
     run0.prevV = v;
 
@@ -786,7 +842,7 @@ function stepMission(run0, kmh, dt) {
   const p = carPos();
 
   // ---- delivery: stop inside the passenger marker, then run the drop-off
-  if (run0.type === 'delivery') {
+  if (run0.type === 'delivery' || run0.type === 'shaib') {
     const m = run0.target;
     if (!m) return;
     const dist = d2(p.x, p.y, m.x, m.z);
@@ -795,7 +851,7 @@ function stepMission(run0, kmh, dt) {
         m.hold += dt;
         if (m.hold >= R.holdSec) {
           m.done = true;
-          pay(PART.deliveryPickup);
+          pay(run0.type === 'shaib' ? PART.shaibPickup : PART.deliveryPickup);
           const from = nearestNode(p.x, p.y);
           const spot = roadTarget(from, run0.def.minD, run0.def.maxD);
           if (!spot) { finish(false, 'no-route'); return; }   // no road to deliver to: end it, do not invent one
@@ -805,7 +861,7 @@ function stepMission(run0, kmh, dt) {
           run0.markers.push(drop);
           run0.target = drop;
           run0.phase = 'drop';
-          run0.timed = true;
+          run0.timed = run0.type === 'delivery';   // the old man's fare is never on a clock
           run0.timeLeft = run0.def.limit;
           flashStrip(run0.pax.name + ': ' + run0.pax.hello);
         }
@@ -816,7 +872,7 @@ function stepMission(run0, kmh, dt) {
     }
     if (run0.phase === 'drop' && dist < R.drop) {
       m.done = true;
-      pay(PART.deliveryDrop);
+      pay(run0.type === 'shaib' ? PART.shaibDrop : PART.deliveryDrop);
       finish(true, 'delivered');
     }
     return;
@@ -900,6 +956,9 @@ export function current() {
     timed: run0 ? run0.timed : false,
     elapsed: run0 ? (run0.finished ? run0.elapsed : run0.simT) : 0,
     strikes: run0 ? run0.strikes : 0,
+    comfort: run0 && run0.type === 'shaib' ? Math.max(0, run0.def.comfort - run0.def.fearCost * run0.fear) : null,
+    fear: run0 ? (run0.fear || 0) : 0,
+    speedCap: run0 && run0.type === 'shaib' ? run0.def.cap : 0,
     maxStrikes: run0 && run0.def.maxStrikes ? run0.def.maxStrikes : 0,
     total: run0 ? run0.markers.length : 0,
     done: run0 ? run0.markers.filter((m) => m.done).length : 0,
@@ -911,7 +970,7 @@ export function current() {
 }
 
 function progressOf(run0) {
-  if (run0.type === 'delivery') return run0.phase === 'drop' ? 0.5 : 0;
+  if (run0.type === 'delivery' || run0.type === 'shaib') return run0.phase === 'drop' ? 0.5 : 0;
   if (!run0.markers.length) return 0;
   return run0.markers.filter((m) => m.done).length / run0.markers.length;
 }
@@ -996,6 +1055,13 @@ const CSS = `
 .msUpRow button:disabled{opacity:.5}
 #msMenu .msHead{font:800 12px/1 inherit;color:#D6C6AE;opacity:.75;letter-spacing:.3px}
 @media (max-height:430px){
+  #msMenu{gap:4px;margin-top:-7px}
+  .msChip{font-size:10px;padding:2px 7px;gap:3px}
+  .msChip b{font-size:10px}
+  .msChip small{font-size:8.5px}
+  .msChip.money span{display:none}
+  .msChip.money b{font-size:11px}
+  #msUpgBtn{padding:3px 8px;font-size:10px}
   .msBox{padding:11px 14px 10px;max-width:430px}
   .msBox h2{font-size:19px}
   .msBox .msWhy{font-size:11px;margin-top:2px}
@@ -1098,7 +1164,7 @@ function missionCard(def) {
     : def.title + ' — مقفولة، ' + def.need;
   c.innerHTML = '<b>' + def.title + '</b>' +
     (ok ? (best ? '<small>' + fmtTime(best.t) + '</small>' : '')
-        : '<small>مقفولة · ' + def.need + '</small>');
+        : '<small>' + def.need + '</small>');
   if (ok) c.onclick = () => { closeSheet(); start(def.id); };
   else c.onclick = () => openSheet('missions');
   return c;
@@ -1128,8 +1194,12 @@ function paintStrip(force) {
   D.title.textContent = run0.def.title;
   D.tag.textContent = run0.def.tag;
   D.sub.textContent = run0.phase === 'pickup' ? run0.def.sub
-    : run0.phase === 'drop' ? (run0.pax ? run0.pax.name + ' · ' + run0.pax.dest : (run0.target && run0.target.name ? 'وصّل في ' + run0.target.name : 'وصّل الراكب'))
+    : run0.phase === 'drop' ? (run0.type === 'shaib'
+        ? run0.pax.name + ' · راحة ' + '●'.repeat(Math.max(0, run0.def.maxFear - run0.fear)) + '○'.repeat(run0.fear)
+        : run0.pax ? run0.pax.name + ' · ' + run0.pax.dest
+        : (run0.target && run0.target.name ? 'وصّل في ' + run0.target.name : 'وصّل الراكب'))
     : run0.type === 'cleanrun' ? ('خبطات ' + '●'.repeat(run0.strikes) + '○'.repeat(Math.max(0, run0.def.maxStrikes - run0.strikes)))
+    : run0.type === 'shaib' ? ('راحة ' + '●'.repeat(Math.max(0, run0.def.maxFear - run0.fear)) + '○'.repeat(run0.fear))
     : ('لمّيت ' + run0.markers.filter((m) => m.done).length + ' من ' + run0.markers.length);
   D.barFill.style.width = (progressOf(run0) * 100).toFixed(1) + '%';
   D.clock.textContent = run0.timed ? fmtTime(run0.timeLeft) : '—';
@@ -1155,6 +1225,8 @@ function flashStrip(text) {
 }
 
 const WHY = {
+  scared: 'الشايب خاف ونزل',
+  crash: 'خبطة واحدة وخلص المشوار',
   delivered: 'الراكب وصل بالسلامة',
   route: 'خلصت الخمس نقط',
   collected: 'لمّيت الطلبات كلها',
@@ -1170,15 +1242,19 @@ function showCard(ok, reason, extra) {
   const best = save.best[run0.id];
   const newBest = run0.newBest;
   const pax = run0.pax;
-  const isDelivery = run0.type === 'delivery';
+  const isDelivery = run0.type === 'delivery' || run0.type === 'shaib';
   const rough = run0.strikes > 0;
   // the tip is not new money: it is carved out of the time bonus, so the economy the
   // user set (base 150 + up to 100 time + 50 clean) is exactly what it was
   const tip = ok && isDelivery ? Math.min(20, Math.max(0, extra.timeBonus)) : 0;
 
   const rows = [];
-  rows.push(['الوقت', fmtTime(run0.elapsed)]);
-  if (ok) {
+  const shaib = run0.type === 'shaib';
+  if (!shaib) rows.push(['الوقت', fmtTime(run0.elapsed)]);
+  if (ok && shaib) {
+    rows.push(['الراحة', '+' + fmtNum(extra.timeBonus)]);
+    rows.push(['خاف', run0.fear ? run0.fear + ' مرة' : 'ولا مرة']);
+  } else if (ok) {
     if (tip > 0) {
       rows.push(['بقشيش', '+' + fmtNum(tip)]);
       rows.push(['بونص الوقت', '+' + fmtNum(extra.timeBonus - tip)]);
