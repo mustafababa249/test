@@ -4,7 +4,7 @@ import { installStreetlife } from './streetlife.js';
 import { S } from './state.js';
 import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep } from './vehicle.js';
 import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js';
-import { box, updatePropLod, bindWorldState } from './world.js';
+import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming } from './world.js';
 import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js';
 import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js';
 import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js';
@@ -12,8 +12,6 @@ import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from 
 
 const $ = (s) => document.querySelector(s);
 const TILE = 1024;
-const VIEW_R = 1;
-const MAX_TILES = 26;
 let LAT0 = 0, LON0 = 0, MX = 1, MZ = 1;
 let CLASSES = [], WIDTHS = {};
 const EXIST = new Set();
@@ -778,13 +776,6 @@ function buildTile(tx, tz, data) {
   tiles.set(tx + '_' + tz, { group: g, aabb, grid, water, named, all, tx, tz, props, propsOn: true, builtAt: [car.pos.x, car.pos.y] });
 }
 
-function dropTile(key) {
-  const t = tiles.get(key);
-  if (!t) return;
-  scene.remove(t.group);
-  t.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
-  tiles.delete(key);
-}
 
 function bootSet(p, msg) {
   if (window.__bootSet) window.__bootSet(p, msg);
@@ -813,73 +804,10 @@ async function getJSON(url) {
 // different on every visit. Now a tile's data is only kept until every fetch in the
 // current batch is done, then the whole batch is built farthest-first: same order,
 // same city, every time.
-const pendingTiles = new Map();
-
-async function loadTile(tx, tz) {
-  const key = tx + '_' + tz;
-  if (tiles.has(key) || loading.has(key) || pendingTiles.has(key) || !EXIST.has(key)) return;
-  loading.add(key);
-  try {
-    const data = await getJSON(CITY === 'khartoum' ? `./data/tiles/${key}.json.gz` : `./data/${CITY}/tiles/${key}.json.gz`);
-    if (!tiles.has(key)) pendingTiles.set(key, { tx, tz, data });
-  } catch (e) { /* tile missing: fine */ }
-  loading.delete(key);
-  if (loading.size === 0) drainTiles();
-}
-
-function drainTiles() {
-  if (!pendingTiles.size) return;
-  const cx = car.pos.x, cz = car.pos.y;
-  const list = [...pendingTiles.entries()].map(([k, v]) => {
-    const p = k.split('_').map(Number);
-    return { k, v, d: Math.hypot((p[0] + 0.5) * TILE - cx, (p[1] + 0.5) * TILE - cz) };
-  }).sort((a, b) => b.d - a.d);
-  pendingTiles.clear();
-  for (const it of list) {
-    if (tiles.has(it.k)) continue;
-    buildTile(it.v.tx, it.v.tz, it.v.data);
-  }
-  updatePropLod(cx, cz);
-}
 
 
-function updateStreaming(cx, cz) {
-  const ptx = Math.floor(cx / TILE), ptz = Math.floor(cz / TILE);
-  const want = new Set();
-  for (let dz = -VIEW_R; dz <= VIEW_R; dz++)
-    for (let dx = -VIEW_R; dx <= VIEW_R; dx++) {
-      // diagonal corners sit past the fog wall (their nearest point is 1448 m away), so
-      // loading them only costs triangles
-      if (Math.abs(dx) + Math.abs(dz) > VIEW_R) continue;
-      want.add((ptx + dx) + '_' + (ptz + dz));
-    }
-  const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
-  const ahead = Math.floor((cx + fx * 900) / TILE) + '_' + Math.floor((cz + fz * 900) / TILE);
-  if (EXIST.has(ahead)) want.add(ahead);
-  // farthest tiles first, so the tile under the car is built last and can see every
-  // neighbour's roads in the shared proximity grid
-  const order = [...want].map((k) => {
-    const p = k.split('_').map(Number);
-    return { k, p, d: Math.hypot((p[0] + 0.5) * TILE - cx, (p[1] + 0.5) * TILE - cz) };
-  }).sort((a, b) => b.d - a.d);
-  for (const o of order) loadTile(o.p[0], o.p[1]);
-  // a tile built from far away only holds boxes; rebuild it once the car is close
-  const stale = [];
-  for (const [k, t] of tiles) {
-    const d = Math.hypot((t.tx + 0.5) * TILE - cx, (t.tz + 0.5) * TILE - cz);
-    if (d < 900 && Math.hypot(t.builtAt[0] - cx, t.builtAt[1] - cz) > 700) stale.push(k);
-  }
-  for (const k of stale) { const t = tiles.get(k); if (!t) continue; const a = t.tx, b2 = t.tz; dropTile(k); loadTile(a, b2); }
-  if (tiles.size > MAX_TILES) {
-    const list = [...tiles.entries()].sort((p, q) => {
-      const d1 = Math.hypot(p[1].tx * TILE + 512 - cx, p[1].tz * TILE + 512 - cz);
-      const d2 = Math.hypot(q[1].tx * TILE + 512 - cx, q[1].tz * TILE + 512 - cz);
-      return d2 - d1;
-    });
-    let over = tiles.size - MAX_TILES;
-    for (const [k] of list) { if (over <= 0) break; if (!want.has(k)) { dropTile(k); over--; } }
-  }
-}
+
+
 
 // ---------------------------------------------------------------- car
 const car = S.car;   // owned by js/state.js
@@ -1683,7 +1611,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
 bindStep({ input, kbd, readKeys, headLight, collideReaction });
 bindCamera({ camera, sun, sunDir: SUN_DIR, ground });
-bindWorldState({ tiles, TILE });
+bindWorldState({ tiles, TILE, buildTile, getJSON, EXIST, loading, CITY, scene });
+bindWorldState({ tiles, TILE, buildTile, getJSON, EXIST });
 
 boot().then(() => requestAnimationFrame(frame)).catch((e) => {
   showErr('خطأ في التحميل: ' + e.message);
