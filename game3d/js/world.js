@@ -1,13 +1,14 @@
 import * as THREE from '../vendor/three.module.js';
-import { S } from './state.js?v=469e73998a';
-import { carBodyMat } from './vehicle.js?v=469e73998a';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE } from './geometry.js?v=469e73998a';
-import { ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=469e73998a';
+import { S } from './state.js?v=eb8c59b8f8';
+import { carBodyMat } from './vehicle.js?v=eb8c59b8f8';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE } from './geometry.js?v=eb8c59b8f8';
+import { ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=eb8c59b8f8';
 
 // ---------------------------------------------------------------- world
 // The city: W.tiles, props and the small builders they share. main.js binds the tile
 // map and tile size once, then calls in.
 const tankMat = new THREE.MeshLambertMaterial({ color: 0x35342f });
+const dishMat = new THREE.MeshLambertMaterial({ color: 0xb9b4a8, side: THREE.DoubleSide });
 
 const W = { tiles: null, TILE: 1024, buildTile: null, getJSON: null, EXIST: null, loading: null, CITY: "khartoum", scene: null, LANDMARKS: null, WIDTHS: null, LAT0: 0, LON0: 0, MX: 1, MZ: 1, CLASSES: null, SHOPS: null, AWN_DATA: null, DEFAULT_AWNING: null, DEFAULT_BAND: null, LM_CLEAR: null, acMat: null, awningMat: null, bldMat: null, poleMat: null, roadMat: null, shutterMat: null, signMat: null, waterMat: null, wireMat: null, ground: null, sun: null };
 export function bindWorldState(d) {
@@ -211,7 +212,7 @@ export function buildTile(tx, tz, data) {
   const hp = [], hc = [], hu = [];      // shutters
   const ap = [], ac2 = [], au = [];     // awnings
   const acSpots = [], carSpots = [], poleSpots = [], skipSpots = [], stallSpots = [];
-  const roofTanks = [];
+  const roofTanks = [], roofDishes = [];
   const AWN_TINT = [0xd8cfc0, 0xc2b09a, 0xa8b6a8, 0xe0d4b8, 0xb8a898];
 
   const bp = [], bc = [], bu = [];
@@ -248,6 +249,13 @@ export function buildTile(tx, tz, data) {
       h = hr < 0.40 ? 3.1 : (hr < 0.72 ? 6.2 : (hr < 0.92 ? 9.3 : 12.4));
       if (big) h = Math.max(h, 6.2);
     }
+    // Two rules do the work here. Nothing in Khartoum is exactly as tall as its
+    // neighbour, so every height gets a jitter; and a good share of buildings are one
+    // storey whatever the tags say, which is what breaks a row of equal blocks.
+    h *= 0.90 + hash2(Math.round(maxx * 0.71), Math.round(minz * 0.63)) * 0.26;
+    const oneF = hash2(Math.round(maxx * 1.31), Math.round(maxz * 1.73));
+    if (oneF > 0.76 && !big) h = 3.7 + oneF * 0.7;
+    if (h < 3.6) h = 3.6;   // a shopfront sign band tops out at 3.44 m
     const base = PALETTE[Math.floor(r * PALETTE.length) % PALETTE.length];
     const cx0 = (minx + maxx) / 2, cz0 = (minz + maxz) / 2;
     // far from the car: one box for the whole footprint, no shopfronts
@@ -290,6 +298,13 @@ export function buildTile(tx, tz, data) {
       }
       isStreet.push(st); outward.push([nx2, nz2]);
     }
+    // A straight building line is what makes a street look extruded. A third of the
+    // buildings pull back from their plot line by a couple of metres.
+    const setBack = hash2(Math.round(minx * 1.93), Math.round(maxz * 2.11));
+    if (setBack > 0.63 && (maxx - minx) > 7 && (maxz - minz) > 7) {
+      const k = 0.86 + setBack * 0.09;
+      for (const q of pts) { q[0] = cx0 + (q[0] - cx0) * k; q[1] = cz0 + (q[1] - cz0) * k; }
+    }
     prism(bp, bc, bu, pts, h, base, r * 6.28, isStreet);
     // Roofline: a stair box and a water tank on most roofs. A straight roof edge reads as
     // an extruded block from any camera; two lumps on top and it reads as a building.
@@ -304,9 +319,16 @@ export function buildTile(tx, tz, data) {
         const sb = new THREE.Color(base).multiplyScalar(0.86);
         boxFaces(bp, bc, bu, sx, sz, 1.15, 0.95, h, h + 2.05, sb);
       }
-      if (rr > 0.18 && Math.max(maxx - minx, maxz - minz) > 5) {
+      const near = Math.hypot(cx0 - car.pos.x, cz0 - car.pos.y) < 170;
+      if (near && rr > 0.18 && Math.max(maxx - minx, maxz - minz) > 5) {
         const [tx2, tz2] = inset(2);
         roofTanks.push([tx2, h + 0.55, tz2]);
+      }
+      // satellite dish: a small tilted disc on a short mast, the thing you actually see
+      // poking above a Khartoum roofline
+      if (near && rr > 0.52 && Math.max(maxx - minx, maxz - minz) > 5) {
+        const [dx2, dz2] = inset(3);
+        roofDishes.push([dx2, h + 0.62, dz2]);
       }
     }
     for (let i = 0; i < pts.length; i++) {
@@ -471,7 +493,7 @@ export function buildTile(tx, tz, data) {
     g.add(aI);
   }
   if (roofTanks.length) {
-    const tGeo = new THREE.CylinderGeometry(0.52, 0.52, 1.05, 8);
+    const tGeo = new THREE.CylinderGeometry(0.52, 0.52, 1.05, 6, 1, true);
     const tI = new THREE.InstancedMesh(tGeo, tankMat, roofTanks.length);
     const mq = new THREE.Quaternion(), me = new THREE.Euler(), mv = new THREE.Vector3(), ms = new THREE.Vector3(1, 1, 1);
     roofTanks.forEach((t, i) => {
@@ -482,6 +504,19 @@ export function buildTile(tx, tz, data) {
     tI.instanceMatrix.needsUpdate = true; tI.castShadow = true; tI.receiveShadow = true;
     tI.userData.kind = 'tank';
     g.add(tI);
+  }
+  if (roofDishes.length) {
+    const dGeo = new THREE.CylinderGeometry(0.46, 0.30, 0.10, 8, 1, true);
+    const dI = new THREE.InstancedMesh(dGeo, dishMat, roofDishes.length);
+    const mq = new THREE.Quaternion(), me = new THREE.Euler(), mv = new THREE.Vector3(), ms = new THREE.Vector3(1, 1, 1);
+    roofDishes.forEach((d, i) => {
+      me.set(-0.95, (i % 11) * 0.57, 0); mq.setFromEuler(me);
+      mv.set(d[0], d[1], d[2]);
+      dI.setMatrixAt(i, new THREE.Matrix4().compose(mv, mq, ms));
+    });
+    dI.instanceMatrix.needsUpdate = true; dI.castShadow = true;
+    dI.userData.kind = 'dish';
+    g.add(dI);
   }
   if (carSpots.length) {
     const bodyGeo = new THREE.BoxGeometry(1.75, 0.85, 4.1);

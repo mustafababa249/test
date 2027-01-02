@@ -1,15 +1,15 @@
 import * as THREE from '../vendor/three.module.js';
-import { installHud } from './hud.js?v=469e73998a';
-import { installStreetlife } from './streetlife.js?v=469e73998a';
-import { S } from './state.js?v=469e73998a';
-import * as AUDIO from './audio.js?v=469e73998a';
-import * as MISSIONS from './missions.js?v=469e73998a';
-import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=469e73998a';
-import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=469e73998a';
-import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=469e73998a';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=469e73998a';
-import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=469e73998a';
-import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=469e73998a';
+import { installHud } from './hud.js?v=eb8c59b8f8';
+import { installStreetlife } from './streetlife.js?v=eb8c59b8f8';
+import { S } from './state.js?v=eb8c59b8f8';
+import * as AUDIO from './audio.js?v=eb8c59b8f8';
+import * as MISSIONS from './missions.js?v=eb8c59b8f8';
+import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=eb8c59b8f8';
+import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=eb8c59b8f8';
+import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=eb8c59b8f8';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=eb8c59b8f8';
+import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=eb8c59b8f8';
+import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=eb8c59b8f8';
 
 
 const $ = (s) => document.querySelector(s);
@@ -55,7 +55,7 @@ const KI = 1.6;
 const TODS = {
   day:    { name: 'نهار', h: 13.0, key: 0xfff3e2, keyI: 2.1, fill: 0xd8d4c8, ratio: 0.30, zenith: 0x2e6aa6, horizon: 0xd6d2c4, fog: 0xd6d2c4, fogNear: 35, fogFar: 380, elev: 38, az: 250, ortho: 110, orthoY: 110, ground: 0xc9b394, lamp: false },
   sunset: { name: 'غروب', h: 17.8, key: 0xff9a3c, keyI: 1.3, fill: 0xd0a184, ratio: 1.0, zenith: 0x2b4773, horizon: 0xf0b58a, fog: 0xe9b189, fogNear: 35, fogFar: 430, elev: 24, az: 268, ortho: 160, orthoY: 80, ground: 0xc9b394, lamp: false },
-  night:  { name: 'ليل', h: 20.5, key: 0x9fb4d6, keyI: 0.75, fill: 0x4a5f88, ratio: 1.3, zenith: 0x080e1a, horizon: 0x1e2b3f, fog: 0x1a2434, fogNear: 45, fogFar: 380, elev: 50, az: 140, ortho: 110, orthoY: 110, ground: 0x8a8070, lamp: true },
+  night:  { name: 'ليل', h: 20.5, key: 0x9fb4d6, keyI: 0.45, fill: 0x4a5f88, ratio: 0.85, zenith: 0x080e1a, horizon: 0x1e2b3f, fog: 0x1a2434, fogNear: 45, fogFar: 380, elev: 50, az: 140, ortho: 110, orthoY: 110, ground: 0x8a8070, lamp: true },
 };
 let tod = 'day';
 // one clock (0..24 h) drives sun, sky, fog, shadows and the night lights.
@@ -188,7 +188,7 @@ const aoTex = (() => {
 const aoMat = new THREE.MeshBasicMaterial({ map: aoTex, color: 0x241f18, transparent: true, depthWrite: false, side: THREE.DoubleSide });
 
 const windowTex = makeWallTexture();
-const asphaltTex = makeNoiseTexture('#8c8880', 0.22, 64);
+const asphaltTex = makeNoiseTexture('#7b7770', 0.22, 64);
 const sandTex = makeNoiseTexture('#c9b394', 0.12, 128);
 sandTex.repeat.set(90, 90);
 
@@ -447,7 +447,7 @@ function applyTime(h) {
   headLight.intensity = nightF * 2.2;
   // night: shop signs light up and the windows glow, nothing else changes
   signMat.emissiveIntensity = nightF * 0.95;
-  bldMat.emissiveIntensity = nightF * 0.09;
+  bldMat.emissiveIntensity = nightF * 0.06;
   const el = $('#tod');
   if (el) el.textContent = TOD_LABEL[k0 === k1 ? k0 : (t < 0.5 ? k0 : k1)];
 }
