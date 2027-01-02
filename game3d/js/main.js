@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { installHud } from './hud.js';
 import { installStreetlife } from './streetlife.js';
+import { S } from './state.js';
 import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js';
 import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js';
 import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js';
@@ -863,7 +864,7 @@ function updateStreaming(cx, cz) {
 }
 
 // ---------------------------------------------------------------- car
-const car = { pos: new THREE.Vector2(0, 0), heading: 0, v: 0, lat: 0, speedKmh: 0 };
+const car = S.car;   // owned by js/state.js
 
 const VEHICLES = {
   rickshaw: { name: 'ركشة', accel: 3.0, max: 20, brakeDecel: 7.4, revAccel: 1.8, revMax: 5,
@@ -1587,10 +1588,7 @@ function impactSound(strength) {
 // ---------------------------------------------------------------- camera
 // Spring arm: critically damped position and rotation, look-ahead along the body
 // direction, speed field of view, boom collision and trauma shake.
-const camPos = new THREE.Vector3(0, 7, -12);
-const camVel = { x: 0, y: 0, z: 0 };
-const camLook = new THREE.Vector3();
-const camLookVel = { x: 0, y: 0, z: 0 };
+const camPos = S.cam.pos, camVel = S.cam.vel, camLook = S.cam.look, camLookVel = S.cam.lookVel;
 const BASE_FOV = 60, MAX_FOV = 78;
 let camHeading = 0, camHeadingVel = 0, camShakeT = 0;
 
@@ -1847,7 +1845,7 @@ async function boot() {
 
   updateStreaming(car.pos.x, car.pos.y);
   window.__g = {
-    car, carGroup, tiles, input, scene, renderer, camera, THREE, META: meta, ready: true, fps: 0,
+    car, carGroup, tiles, loading, input, scene, renderer, camera, THREE, META: meta, ready: true, fps: 0,
     drive: (g, b, s) => { input.gas = !!g; input.brake = !!b; input.steer = s || 0; },
     audio: () => ({
       state: actx ? actx.state : 'none',
