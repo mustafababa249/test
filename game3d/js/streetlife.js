@@ -1,8 +1,8 @@
 import * as THREE from '../vendor/three.module.js';
-import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=896d698174';
-import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=896d698174';
-import { softDot } from './textures.js?v=896d698174';
-import { obstacles } from './vehicle.js?v=896d698174';
+import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=8282805ec1';
+import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=8282805ec1';
+import { softDot } from './textures.js?v=8282805ec1';
+import { obstacles } from './vehicle.js?v=8282805ec1';
 
 // Street life: traffic, people and dust.
 //
@@ -200,12 +200,33 @@ export function installStreetlife(S) {
       c.ends.push(ends[i]);
     }
     const juncs = [];
+    let splitOnly = 0;
     for (const c of clusters.values()) {
       if (c.n < 2) continue;
-      const J = { id: juncs.length, x: c.x / c.n, z: c.z / c.n, r: c.w / 2 + 3.2, occ: -1, occT: 0, claim: -1, claimT: 0, q: [], mid: false };
+      // distinct approaches: how many directions traffic can arrive from at this cluster
+      const dirs = [];
+      for (const e of c.ends) {
+        const E = edges[e.e], p = E.p, n = p.length - 1;
+        let fx, fz;
+        if (e.end) { fx = p[n][0] - p[n - 1][0]; fz = p[n][1] - p[n - 1][1]; }
+        else { fx = p[0][0] - p[1][0]; fz = p[0][1] - p[1][1]; }
+        const L = Math.hypot(fx, fz) || 1;
+        dirs.push(Math.atan2(fx / L, fz / L));
+      }
+      dirs.sort((a, b) => a - b);
+      let groups = 0;
+      for (let i = 0; i < dirs.length; i++) {
+        if (i === 0) { groups++; continue; }
+        let d = Math.abs(dirs[i] - dirs[i - 1]);
+        if (d > Math.PI) d = Math.PI * 2 - d;
+        if (d > 0.44) groups++;
+      }
+      if (groups <= 2) { splitOnly++; continue; }        // two halves of one road, not a junction
+      const J = { id: juncs.length, x: c.x / c.n, z: c.z / c.n, r: c.w / 2 + 3.2, occ: -1, occT: 0, claim: -1, claimT: 0, mid: false };
       juncs.push(J);
       for (const e of c.ends) edges[e.e].endJ[e.end] = J;
     }
+    NET.splitOnly = splitOnly;
 
     // mid-edge crossings: two edges that cross without sharing a node
     for (let ei = 0; ei < edges.length; ei++) {
@@ -1064,6 +1085,79 @@ export function installStreetlife(S) {
     })),
     junctions: () => NET.juncs.map((J) => ({ id: J.id, x: +J.x.toFixed(1), z: +J.z.toFixed(1), r: +J.r.toFixed(1), occ: J.occ })),
     edges: () => NET.edges.length,
+    // how many real approaches each junction has: a way split into two segments produces a
+    // junction with two opposite headings, which is not an intersection at all
+    junctionCensus: () => {
+      // A junction's real approach count is the number of distinct directions traffic can
+      // arrive from: an edge that ends here gives one, an edge that passes through gives
+      // two. A way split into two halves gives a junction with two approaches and no
+      // intersection at all.
+      const byApproaches = {}, byEdges = {};
+      let fake = 0, real = 0;
+      for (const J of NET.juncs) {
+        const ends = new Set(), through = new Set();
+        for (let ei = 0; ei < NET.edges.length; ei++) {
+          const E = NET.edges[ei];
+          if (E.endJ[0] === J || E.endJ[1] === J) ends.add(ei);
+          for (const m of E.midJ) if (m.J === J) through.add(ei);
+        }
+        let n = 0;
+        for (const ei of ends) if (!through.has(ei)) n += 1;
+        n += through.size * 2;
+        const edges = ends.size + through.size;
+        byApproaches[n] = (byApproaches[n] || 0) + 1;
+        byEdges[edges] = (byEdges[edges] || 0) + 1;
+        if (n <= 2) fake++; else real++;
+      }
+      return { total: NET.juncs.length, byApproaches, byEdges, twoOrFewer: fake, threeOrMore: real,
+               midEdge: NET.juncs.filter((j) => j.mid).length };
+    },
+    junctions: () => NET.juncs.map((J) => ({ id: J.id, x: +J.x.toFixed(1), z: +J.z.toFixed(1), r: +J.r.toFixed(1), occ: J.occ })),
+    edges: () => NET.edges.length,
+    // how many real approaches each junction has: a way split into two segments produces a
+    // junction with two opposite headings, which is not an intersection at all
+    junctionCensus: () => {
+      const out = {};
+      const detail = [];
+      for (const J of NET.juncs) {
+        const dirs = [];
+        for (let ei = 0; ei < NET.edges.length; ei++) {
+          const E = NET.edges[ei];
+          for (let end = 0; end < 2; end++) {
+            if (E.endJ[end] !== J) continue;
+            const p = E.p, n = p.length - 1;
+            let fx, fz;
+            if (end) { fx = p[n][0] - p[n - 1][0]; fz = p[n][1] - p[n - 1][1]; }
+            else { fx = p[0][0] - p[1][0]; fz = p[0][1] - p[1][1]; }
+            const L = Math.hypot(fx, fz) || 1;
+            dirs.push(Math.atan2(fx / L, fz / L));
+          }
+        }
+        for (const m of J.mid ? [] : []) dirs.push(m);
+        if (J.mid) {
+          for (const E of NET.edges) {
+            for (const m of E.midJ) {
+              if (m.J !== J) continue;
+              const i = E.midJ.indexOf(m);
+              dirs.push(Math.atan2(E.p[0][0] - E.p[1][0], E.p[0][1] - E.p[1][1]));
+              dirs.push(Math.atan2(E.p[1][0] - E.p[0][0], E.p[1][1] - E.p[0][1]));
+            }
+          }
+        }
+        // distinct headings: merge anything within 25 degrees
+        const sorted = dirs.slice().sort((a, b) => a - b);
+        let groups = 0;
+        for (let i = 0; i < sorted.length; i++) {
+          if (i === 0) { groups++; continue; }
+          let d = Math.abs(sorted[i] - sorted[i - 1]);
+          if (d > Math.PI) d = Math.PI * 2 - d;
+          if (d > 0.44) groups++;
+        }
+        out[groups] = (out[groups] || 0) + 1;
+        detail.push({ id: J.id, r: +J.r.toFixed(1), mid: !!J.mid, ends: dirs.length, groups });
+      }
+      return { total: NET.juncs.length, byApproaches: out, midEdge: detail.filter((d) => d.mid).length };
+    },
     step: (dt, n) => { for (let i = 0; i < (n || 1); i++) { stepTraffic(dt); stepPeds(dt, clock); drawTraffic(); } },
     draw: () => drawTraffic(),
     reseat: () => { seatAll(false); },
@@ -1084,6 +1178,50 @@ export function installStreetlife(S) {
       return { x: bp.q.px, z: bp.q.pz, dx: (b[0] - a[0]) / L, dz: (b[1] - a[1]) / L };
     },
     edges: () => NET.edges.length,
+    // how many real approaches each junction has: a way split into two segments produces a
+    // junction with two opposite headings, which is not an intersection at all
+    junctionCensus: () => {
+      const out = {};
+      const detail = [];
+      for (const J of NET.juncs) {
+        const dirs = [];
+        for (let ei = 0; ei < NET.edges.length; ei++) {
+          const E = NET.edges[ei];
+          for (let end = 0; end < 2; end++) {
+            if (E.endJ[end] !== J) continue;
+            const p = E.p, n = p.length - 1;
+            let fx, fz;
+            if (end) { fx = p[n][0] - p[n - 1][0]; fz = p[n][1] - p[n - 1][1]; }
+            else { fx = p[0][0] - p[1][0]; fz = p[0][1] - p[1][1]; }
+            const L = Math.hypot(fx, fz) || 1;
+            dirs.push(Math.atan2(fx / L, fz / L));
+          }
+        }
+        for (const m of J.mid ? [] : []) dirs.push(m);
+        if (J.mid) {
+          for (const E of NET.edges) {
+            for (const m of E.midJ) {
+              if (m.J !== J) continue;
+              const i = E.midJ.indexOf(m);
+              dirs.push(Math.atan2(E.p[0][0] - E.p[1][0], E.p[0][1] - E.p[1][1]));
+              dirs.push(Math.atan2(E.p[1][0] - E.p[0][0], E.p[1][1] - E.p[0][1]));
+            }
+          }
+        }
+        // distinct headings: merge anything within 25 degrees
+        const sorted = dirs.slice().sort((a, b) => a - b);
+        let groups = 0;
+        for (let i = 0; i < sorted.length; i++) {
+          if (i === 0) { groups++; continue; }
+          let d = Math.abs(sorted[i] - sorted[i - 1]);
+          if (d > Math.PI) d = Math.PI * 2 - d;
+          if (d > 0.44) groups++;
+        }
+        out[groups] = (out[groups] || 0) + 1;
+        detail.push({ id: J.id, r: +J.r.toFixed(1), mid: !!J.mid, ends: dirs.length, groups });
+      }
+      return { total: NET.juncs.length, byApproaches: out, midEdge: detail.filter((d) => d.mid).length };
+    },
     step: (dt, n) => { for (let i = 0; i < (n || 1); i++) { stepTraffic(dt); stepPeds(dt, clock); drawTraffic(); } },
     draw: () => drawTraffic(),
     reseat: () => { seatAll(false); },
