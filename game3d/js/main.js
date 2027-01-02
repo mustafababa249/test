@@ -1,15 +1,15 @@
 import * as THREE from '../vendor/three.module.js';
-import { installHud } from './hud.js?v=76ede6be3f';
-import { installStreetlife } from './streetlife.js?v=76ede6be3f';
-import { S } from './state.js?v=76ede6be3f';
-import * as AUDIO from './audio.js?v=76ede6be3f';
-import * as MISSIONS from './missions.js?v=76ede6be3f';
-import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=76ede6be3f';
-import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=76ede6be3f';
-import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=76ede6be3f';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=76ede6be3f';
-import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=76ede6be3f';
-import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=76ede6be3f';
+import { installHud } from './hud.js?v=469e73998a';
+import { installStreetlife } from './streetlife.js?v=469e73998a';
+import { S } from './state.js?v=469e73998a';
+import * as AUDIO from './audio.js?v=469e73998a';
+import * as MISSIONS from './missions.js?v=469e73998a';
+import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=469e73998a';
+import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=469e73998a';
+import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=469e73998a';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=469e73998a';
+import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=469e73998a';
+import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=469e73998a';
 
 
 const $ = (s) => document.querySelector(s);

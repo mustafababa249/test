@@ -104,6 +104,40 @@ function drawMinimap() {
   mm.closePath(); mm.fill();
 }
 
+// ---- frame-time readout. Off by default, because a number on screen is not part of
+// the game. Turn it on with ?fps=1 in the address, or by tapping the speed number five
+// times in a row. It measures real frame intervals, not the clamped step the physics uses.
+const perfEl = document.querySelector('#perf');
+let perfOn = /[?&]fps=1/.test(location.search);
+let perfFrames = [], perfLast = 0, perfShow = 0;
+if (perfEl) {
+  perfEl.style.display = perfOn ? 'block' : 'none';
+  let taps = 0, tapT = 0;
+  const spd = document.querySelector('#speed');
+  if (spd) spd.addEventListener('pointerdown', () => {
+    const now = performance.now();
+    taps = (now - tapT < 900) ? taps + 1 : 1; tapT = now;
+    if (taps >= 5) {
+      taps = 0; perfOn = !perfOn; perfEl.style.display = perfOn ? 'block' : 'none';
+      if (!perfOn) { perfFrames = []; perfLast = 0; }
+    }
+  });
+  const tick = (t) => {
+    if (perfOn) {
+      if (perfLast) { perfFrames.push(t - perfLast); if (perfFrames.length > 90) perfFrames.shift(); }
+      perfLast = t;
+      if (perfFrames.length > 8 && t - perfShow > 350) {
+        perfShow = t;
+        const s = perfFrames.slice().sort((a, b) => a - b);
+        const ms = s[Math.floor(s.length / 2)];
+        perfEl.textContent = Math.round(1000 / ms) + ' fps · ' + ms.toFixed(1) + ' ms';
+      }
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
 function stepHud(dt) {
   hudT += dt; mapT += dt; lmT += dt;
   if (hudT > 0.12) {

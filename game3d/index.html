@@ -147,6 +147,7 @@
   <div id="lm"></div>
   <div id="tod">نهار</div>
   <div id="map"><canvas id="mm" width="156" height="156"></canvas></div>
+  <div id="perf" style="display:none;position:fixed;right:14px;top:96px;z-index:60;font:600 12px/1.25 ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.5);padding:5px 9px;border-radius:9px;direction:ltr;pointer-events:none">—</div>
 </div>
 
 <div id="wheelZone"></div>
@@ -196,7 +197,7 @@
   var goEl = document.querySelector('#go');
   var errEl = document.querySelector('#err');
   var pct = 0, stallTimer = null;
-  var VER = '76ede6be3f';   // same value in the prefetch and the import, or the bytes download twice
+  var VER = '469e73998a';   // same value in the prefetch and the import, or the bytes download twice
   var MODULES = ["js/audio.js","js/camera.js","js/geometry.js","js/hud.js","js/missions.js","js/state.js","js/streetlife.js","js/textures.js","js/vehicle.js","js/vehicleparts.js","js/world.js"];         // filled by tools/qa/build-hash.js
 
   var indetTimer = null, lastBootMsg = 0, slowStep = 0;
