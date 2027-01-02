@@ -1,15 +1,15 @@
 import * as THREE from '../vendor/three.module.js';
-import { installHud } from './hud.js?v=bf70b60037';
-import { installStreetlife } from './streetlife.js?v=bf70b60037';
-import { S } from './state.js?v=bf70b60037';
-import * as AUDIO from './audio.js?v=bf70b60037';
-import * as MISSIONS from './missions.js?v=bf70b60037';
-import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=bf70b60037';
-import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=bf70b60037';
-import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=bf70b60037';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=bf70b60037';
-import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=bf70b60037';
-import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=bf70b60037';
+import { installHud } from './hud.js?v=76ede6be3f';
+import { installStreetlife } from './streetlife.js?v=76ede6be3f';
+import { S } from './state.js?v=76ede6be3f';
+import * as AUDIO from './audio.js?v=76ede6be3f';
+import * as MISSIONS from './missions.js?v=76ede6be3f';
+import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=76ede6be3f';
+import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=76ede6be3f';
+import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=76ede6be3f';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=76ede6be3f';
+import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=76ede6be3f';
+import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=76ede6be3f';
 
 
 const $ = (s) => document.querySelector(s);
@@ -168,8 +168,27 @@ const awningMat = new THREE.MeshLambertMaterial({ map: awningTex, vertexColors: 
 const acMat = new THREE.MeshLambertMaterial({ color: 0xcfcac0 });
 const poleMat = new THREE.MeshLambertMaterial({ color: 0x6e6a62 });
 const wireMat = new THREE.LineBasicMaterial({ color: 0x22201d });
+// Contact shading: where a wall meets the ground, the dirt and the shade pile up. A soft
+// dark strip does more for "sits on the ground" than any shadow map, and it costs one
+// texture and one merged mesh per tile.
+const aoTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = 4; c.height = 64;
+  const g2 = c.getContext('2d');
+  const grd = g2.createLinearGradient(0, 0, 0, 64);
+  grd.addColorStop(0.00, 'rgba(255,255,255,0.92)');
+  grd.addColorStop(0.30, 'rgba(255,255,255,0.55)');
+  grd.addColorStop(0.65, 'rgba(255,255,255,0.22)');
+  grd.addColorStop(1.00, 'rgba(255,255,255,0)');
+  g2.fillStyle = grd; g2.fillRect(0, 0, 4, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
+const aoMat = new THREE.MeshBasicMaterial({ map: aoTex, color: 0x241f18, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+
 const windowTex = makeWallTexture();
-const asphaltTex = makeNoiseTexture('#8c8880', 0.14, 64);
+const asphaltTex = makeNoiseTexture('#8c8880', 0.22, 64);
 const sandTex = makeNoiseTexture('#c9b394', 0.12, 128);
 sandTex.repeat.set(90, 90);
 
@@ -954,7 +973,7 @@ bindWorldState({ tiles, TILE, buildTile, getJSON, EXIST, loading, CITY, scene,
   get CLASSES() { return CLASSES; }, get WIDTHS() { return WIDTHS; },
   get SHOPS() { return SHOPS; }, get AWN_DATA() { return AWN_DATA; },
   DEFAULT_AWNING, DEFAULT_BAND,
-  acMat, awningMat, bldMat, poleMat, roadMat, shutterMat, signMat, waterMat, wireMat, ground, sun });
+  acMat, awningMat, bldMat, poleMat, roadMat, shutterMat, signMat, waterMat, wireMat, aoMat, ground, sun });
 bindWorldState({ tiles, TILE, buildTile, getJSON, EXIST });
 
 boot().then(() => requestAnimationFrame(frame)).catch((e) => {

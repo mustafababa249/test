@@ -1,4 +1,4 @@
-import { P_BOX, P_TRAP, P_CYL } from './geometry.js?v=bf70b60037';
+import { P_BOX, P_TRAP, P_CYL } from './geometry.js?v=76ede6be3f';
 
 // Vehicle silhouettes as primitive lists. Each list is baked into one vertex-coloured
 // mesh by partsGeo(), so a detailed vehicle still costs a single draw call.

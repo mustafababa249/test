@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.module.js';
-import { S } from './state.js?v=bf70b60037';
-import { partsGeo } from './geometry.js?v=bf70b60037';
-import { rickshawParts, sedanParts, pickupParts, cartParts } from './vehicleparts.js?v=bf70b60037';
+import { S } from './state.js?v=76ede6be3f';
+import { partsGeo } from './geometry.js?v=76ede6be3f';
+import { rickshawParts, sedanParts, pickupParts, cartParts } from './vehicleparts.js?v=76ede6be3f';
 
 const car = S.car;   // owned by js/state.js
 

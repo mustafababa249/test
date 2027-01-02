@@ -1,12 +1,14 @@
 import * as THREE from '../vendor/three.module.js';
-import { S } from './state.js?v=bf70b60037';
-import { carBodyMat } from './vehicle.js?v=bf70b60037';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE } from './geometry.js?v=bf70b60037';
-import { ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=bf70b60037';
+import { S } from './state.js?v=76ede6be3f';
+import { carBodyMat } from './vehicle.js?v=76ede6be3f';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE } from './geometry.js?v=76ede6be3f';
+import { ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=76ede6be3f';
 
 // ---------------------------------------------------------------- world
 // The city: W.tiles, props and the small builders they share. main.js binds the tile
 // map and tile size once, then calls in.
+const tankMat = new THREE.MeshLambertMaterial({ color: 0x35342f });
+
 const W = { tiles: null, TILE: 1024, buildTile: null, getJSON: null, EXIST: null, loading: null, CITY: "khartoum", scene: null, LANDMARKS: null, WIDTHS: null, LAT0: 0, LON0: 0, MX: 1, MZ: 1, CLASSES: null, SHOPS: null, AWN_DATA: null, DEFAULT_AWNING: null, DEFAULT_BAND: null, LM_CLEAR: null, acMat: null, awningMat: null, bldMat: null, poleMat: null, roadMat: null, shutterMat: null, signMat: null, waterMat: null, wireMat: null, ground: null, sun: null };
 export function bindWorldState(d) {
   // getters must stay live: Object.assign would freeze today's value, and the city
@@ -145,12 +147,13 @@ function trimEnds(pts, cut) {
 
 export function buildTile(tx, tz, data) {
   const { CLASSES, TILE, WIDTHS, LAT0, LON0, MX, MZ, SHOPS, AWN_DATA, DEFAULT_AWNING, DEFAULT_BAND, LM_CLEAR,
-          acMat, awningMat, bldMat, poleMat, roadMat, shutterMat, signMat, waterMat, wireMat, ground, sun, tiles,
+          acMat, awningMat, bldMat, poleMat, roadMat, shutterMat, signMat, waterMat, wireMat, aoMat, ground, sun, tiles,
           scene, LANDMARKS } = W;
   const car = S.car;
   const g = new THREE.Group();
   const ox = tx * TILE, oz = tz * TILE;
   const aabb = [], grid = new Map(), water = [], named = [], all = [];
+  const aoP = [], aoC = [], aoU = [];
 
   const rp = [], rc = [];
   for (const r of data.r) {
@@ -208,6 +211,7 @@ export function buildTile(tx, tz, data) {
   const hp = [], hc = [], hu = [];      // shutters
   const ap = [], ac2 = [], au = [];     // awnings
   const acSpots = [], carSpots = [], poleSpots = [], skipSpots = [], stallSpots = [];
+  const roofTanks = [];
   const AWN_TINT = [0xd8cfc0, 0xc2b09a, 0xa8b6a8, 0xe0d4b8, 0xb8a898];
 
   const bp = [], bc = [], bu = [];
@@ -287,6 +291,24 @@ export function buildTile(tx, tz, data) {
       isStreet.push(st); outward.push([nx2, nz2]);
     }
     prism(bp, bc, bu, pts, h, base, r * 6.28, isStreet);
+    // Roofline: a stair box and a water tank on most roofs. A straight roof edge reads as
+    // an extruded block from any camera; two lumps on top and it reads as a building.
+    {
+      const rr = hash2(Math.round(maxx * 1.7), Math.round(minz * 1.9));
+      const inset = (k) => {
+        const q = pts[k % pts.length];
+        return [q[0] + (cx0 - q[0]) * 0.24, q[1] + (cz0 - q[1]) * 0.24];
+      };
+      if (rr > 0.34 && Math.max(maxx - minx, maxz - minz) > 6) {
+        const [sx, sz] = inset(1);
+        const sb = new THREE.Color(base).multiplyScalar(0.86);
+        boxFaces(bp, bc, bu, sx, sz, 1.15, 0.95, h, h + 2.05, sb);
+      }
+      if (rr > 0.18 && Math.max(maxx - minx, maxz - minz) > 5) {
+        const [tx2, tz2] = inset(2);
+        roofTanks.push([tx2, h + 0.55, tz2]);
+      }
+    }
     for (let i = 0; i < pts.length; i++) {
       const x1 = pts[i][0], z1 = pts[i][1];
       const x2 = pts[(i + 1) % pts.length][0], z2 = pts[(i + 1) % pts.length][1];
@@ -295,6 +317,9 @@ export function buildTile(tx, tz, data) {
       let nx = ez / EL, nz = -ex / EL;
       const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
       if ((mx - cx0) * nx + (mz - cz0) * nz < 0) { nx = -nx; nz = -nz; }
+      // contact strip: darkest at the wall, gone 1.4 m out. Street edges only: a strip
+      // round every courtyard wall doubles the triangle count for pixels nobody sees.
+      if (isStreet[i]) hquad(aoP, aoC, aoU, x1, z1, x2, z2, nx, nz, 1.4, 0.035, C_WHITE, 0, 0, 1, 1);
       if (!isStreet[i]) {
         // wall side or courtyard: a metal gate in the boundary wall
         if (EL >= 5 && hash2(Math.round(mx * 1.1), Math.round(mz * 1.3)) > 0.52) {
@@ -398,6 +423,17 @@ export function buildTile(tx, tz, data) {
     if (!arr) { arr = []; grid.set(k, arr); }
     arr.push(aabb.length - 4);
   }
+  if (aoP.length) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(aoP, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(aoC, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(aoU, 2));
+    geo.computeBoundingSphere();
+    const am = new THREE.Mesh(geo, aoMat);
+    am.renderOrder = 2;
+    am.userData.kind = 'contact';
+    g.add(am);
+  }
   if (bp.length) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3));
@@ -433,6 +469,19 @@ export function buildTile(tx, tz, data) {
     });
     aI.instanceMatrix.needsUpdate = true; aI.castShadow = true;
     g.add(aI);
+  }
+  if (roofTanks.length) {
+    const tGeo = new THREE.CylinderGeometry(0.52, 0.52, 1.05, 8);
+    const tI = new THREE.InstancedMesh(tGeo, tankMat, roofTanks.length);
+    const mq = new THREE.Quaternion(), me = new THREE.Euler(), mv = new THREE.Vector3(), ms = new THREE.Vector3(1, 1, 1);
+    roofTanks.forEach((t, i) => {
+      me.set(0, (i % 7) * 0.9, 0); mq.setFromEuler(me);
+      mv.set(t[0], t[1], t[2]);
+      tI.setMatrixAt(i, new THREE.Matrix4().compose(mv, mq, ms));
+    });
+    tI.instanceMatrix.needsUpdate = true; tI.castShadow = true; tI.receiveShadow = true;
+    tI.userData.kind = 'tank';
+    g.add(tI);
   }
   if (carSpots.length) {
     const bodyGeo = new THREE.BoxGeometry(1.75, 0.85, 4.1);
