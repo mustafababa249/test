@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.module.js';
-import { S } from './state.js?v=80eb9c61a1';
-import { partsGeo } from './geometry.js?v=80eb9c61a1';
-import { rickshawParts, sedanParts, pickupParts, cartParts } from './vehicleparts.js?v=80eb9c61a1';
+import { S } from './state.js?v=5f2d732486';
+import { partsGeo } from './geometry.js?v=5f2d732486';
+import { rickshawParts, sedanParts, pickupParts, cartParts } from './vehicleparts.js?v=5f2d732486';
 
 const car = S.car;   // owned by js/state.js
 
@@ -259,11 +259,16 @@ export function stepCar(dt) {
   const yaw = car.yawRate || 0;
   const accel = (car.v - (car.prevV || 0)) / Math.max(dt, 1e-3);
   car.prevV = car.v;
-  const tRoll = Math.max(-0.10, Math.min(0.10, yaw * car.v * 0.011));
-  const tPitch = Math.max(-0.055, Math.min(0.045, accel * 0.0055));
+  // Heavier transfer: a rickshaw leans a long way before it lets go, and the squat under
+  // braking is most of what the eye reads as weight.
+  const tRoll = Math.max(-0.15, Math.min(0.15, yaw * car.v * 0.021));
+  const tPitch = Math.max(-0.075, Math.min(0.06, accel * 0.0075));
   const k = 1 - Math.exp(-9 * dt);
   car.roll = (car.roll || 0) + (tRoll - (car.roll || 0)) * k;
   car.pitch = (car.pitch || 0) + (tPitch - (car.pitch || 0)) * k;
   carGroup.rotation.z = car.roll;
   carGroup.rotation.x = -car.pitch;
+  // squat: the body sits down on its springs under load, and comes back up off the power
+  car.squat = (car.squat || 0) + (Math.max(-0.07, Math.min(0.05, -accel * 0.004)) - (car.squat || 0)) * k;
+  carGroup.position.y = car.squat;
 }

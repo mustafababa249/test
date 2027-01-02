@@ -87,8 +87,14 @@ export function init() {
   const impGlass = actx.createBiquadFilter(); impGlass.type = 'highpass';
   impGlass.frequency.value = 3200; impGlass.connect(impGain);
 
-  osc1.start(); osc2.start(); rattle.start(); tyreSrc.start(); windSrc.start();
-  audio = { master, comp, engGain, engFilter, osc1, osc2, rattleGain, tyreSrc, tyreBP, tyreGain, windLP, windGain, impGain, impMetal, impGlass, buf };
+  // body: the low half of the note, the part you feel rather than hear
+  const osc3 = actx.createOscillator(); osc3.type = 'sine'; osc3.frequency.value = 26;
+  const g3 = actx.createGain(); g3.gain.value = 0.42;
+  const bodyLP = actx.createBiquadFilter(); bodyLP.type = 'lowpass'; bodyLP.frequency.value = 180;
+  osc3.connect(g3); g3.connect(bodyLP); bodyLP.connect(engGain);
+
+  osc1.start(); osc2.start(); osc3.start(); rattle.start(); tyreSrc.start(); windSrc.start();
+  audio = { master, comp, engGain, engFilter, osc1, osc2, osc3, rattleGain, tyreSrc, tyreBP, tyreGain, windLP, windGain, impGain, impMetal, impGlass, buf };
   if (actx.state === 'suspended') actx.resume();
 }
 
@@ -97,16 +103,25 @@ export function update(dt, d) {
   if (!audio || !actx) return;
   const sp = d.speed, maxSpeed = Math.max(1, d.maxSpeed);
   const throttle = d.throttle, braking = d.braking;
-  // rpm: idle plus a speed band, pulled up by the throttle
-  const gearSpan = Math.max(0.35, 0.28 + 0.72 * (sp / maxSpeed));
-  const rpm = 800 + (sp / maxSpeed) * 5200 * gearSpan + throttle * 420 + braking * 120;
-  const f = 30 + (rpm / 60) * 3.2;
+  // Gears, not one long ramp. Four ratios with a rev range each: the note climbs inside a
+  // gear and drops when it shifts, which is the difference between an engine and a hum.
+  const ratio = sp / maxSpeed;
+  const SHIFT = [0, 0.26, 0.50, 0.76, 1.02];
+  let gear = 0;
+  while (gear < SHIFT.length - 2 && ratio > SHIFT[gear + 1]) gear++;
+  const inGear = Math.max(0, Math.min(1, (ratio - SHIFT[gear]) / Math.max(0.02, SHIFT[gear + 1] - SHIFT[gear])));
+  const rpm = 900 + inGear * 4300 + throttle * 380 + braking * 90;
+  const f = 26 + (rpm / 60) * 3.0;
   const now = actx.currentTime;
   audio.osc1.frequency.setTargetAtTime(f, now, 0.05);
   audio.osc2.frequency.setTargetAtTime(f * 2.02, now, 0.05);
+  audio.osc3.frequency.setTargetAtTime(f * 0.5, now, 0.06);
   audio.engFilter.frequency.setTargetAtTime(400 + throttle * 2600, now, 0.08);
   const idle = sp < 1.2 ? 0.028 : 0.05;   // a stopped car idles, it does not hum at driving level
-  const engLevel = idle + throttle * 0.15 + (sp / maxSpeed) * 0.05;
+  // The firing pulse of a single cylinder: the amplitude beats at the firing rate, which
+  // is what the ear reads as an engine under load rather than a tone generator.
+  const fire = 1 + 0.16 * Math.sin(now * (rpm / 60) * 3.1);
+  const engLevel = (idle + throttle * 0.16 + ratio * 0.06) * fire;
   audio.engGain.gain.setTargetAtTime(engLevel, now, 0.1);
   audio.rattleGain.gain.setTargetAtTime(0.02 + throttle * 0.05 + (sp > 1 ? 0.02 : 0), now, 0.1);
 
