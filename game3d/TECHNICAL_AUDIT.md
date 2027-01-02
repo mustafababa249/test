@@ -215,6 +215,7 @@ car's feel: they are reads plus the two calls the game already made.
 | `collide(x, z, r)`, `inWater(x, z)` | world queries against tiles | same functions `isBlocked` uses |
 | `obstacles` | the live array street life fills with traffic circles `{x, z, r}` | replace its contents each frame; do not keep a reference across frames |
 | `collideDynamic(x, z, r)` | `true` if a building **or a registered traffic car** is in that circle | this is what `stepCar` uses, so the player can hit traffic |
+| `VEHICLES` | the per-vehicle specs (`accel`, `max`, `wheelbase`, `name`, ...) | passed to missions as `vehicles`; the same object the physics reads, never a copy |
 
 **Traffic is solid to the player.** Street life owns the traffic cars and writes their
 positions into `obstacles` every frame; `stepCar` tests `collideDynamic`, so a car in

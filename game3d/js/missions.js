@@ -9,9 +9,9 @@
 //     MISSIONS.init({ car, get landmarks() {...}, getStreet: () => ... });
 //     ... in the frame loop:  MISSIONS.update(dt);
 //
-// deps carries the car, a live landmarks getter and getStreet. The scene, the tile map
-// and collide are read from the game's own window.__g handle (a stable, read-only view
-// of the same objects), so this file needs no extra hook; anything passed in deps wins.
+// deps must carry { car, scene, tiles, collide } (plus landmarks and getStreet). There is
+// no fallback: if the wiring is wrong init() throws with the missing keys named, so a
+// broken hook stops the game instead of quietly running a mission against a stale world.
 // If update(dt) ever stops arriving, the module's own rAF tick takes over after a
 // second, so a mission can never freeze mid-run.
 //
@@ -30,18 +30,17 @@
 //
 // Arabic here is written the way the game is spoken: Egyptian/Sudanese, not formal.
 
-// Every module in this game is imported with a build stamp (?v=...), and the browser
-// treats a stamped URL as a different module. Importing vehicle.js or three.js by a
-// bare path here would load a SECOND copy: a second VEHICLES object for the upgrades
-// to scale, and a second THREE for the markers. So both are imported with this file's
-// own stamp, which is main.js's stamp too.
+import * as THREE from '../vendor/three.module.js';
+
+// vehicle.js is imported with the same build stamp main.js gave this module, so the
+// browser resolves one VEHICLES object, not two: the upgrades have to scale the very
+// spec the physics step reads. Taking the stamp from import.meta.url means it follows
+// whatever stamp the page uses instead of a number that goes stale.
 const STAMP = (() => {
   try { return new URL(import.meta.url).search || ''; } catch (e) { return ''; }
 })();
-
-const THREE = await import('../vendor/three.module.js' + STAMP);
 let VEHICLES = null;
-try { VEHICLES = (await import('./vehicle.js?v=6b78fea1e4' + STAMP)).VEHICLES; } catch (e) { VEHICLES = null; }
+try { VEHICLES = (await import('./vehicle.js?v=9dffc04785' + STAMP)).VEHICLES; } catch (e) { VEHICLES = null; }
 
 // ---------------------------------------------------------------- tuning
 const LS_KEY = 'darb.missions.v1';
@@ -552,44 +551,28 @@ const M = {
 // the fixed surface other files may read (the stub's own shape)
 export const state = { active: false, title: '', progress: 0, score: 0, finished: false };
 
-// main.js hands over the car, a live landmarks getter and getStreet. The scene, the
-// tile map and collide come from the game's own __g handle, so this file needs no
-// other hook; if main.js ever passes them in deps, those win.
-function fillFromGame(d) {
-  const g = typeof window !== 'undefined' ? window.__g : null;
-  if (!g) return d;
-  if (!d.scene && g.scene) d.scene = g.scene;
-  if (!d.camera && g.camera) d.camera = g.camera;
-  if (!d.tiles && g.tiles) d.tiles = g.tiles;
-  if (!d.collide && g.collide) d.collide = g.collide;
-  return d;
-}
+// The four things the engine cannot run without. A missing one is a wiring bug, and it
+// is named out loud rather than papered over with a guess.
+const REQUIRED = ['car', 'scene', 'tiles', 'collide'];
 
 function depsReady() {
-  if (M.deps) fillFromGame(M.deps);
-  return !!(M.deps && M.deps.car && M.deps.tiles);
+  return !!(M.deps && M.deps.car && M.deps.scene && M.deps.tiles && M.deps.collide);
 }
 
 export function init(deps) {
   if (!deps) return;
-  M.deps = fillFromGame(M.deps ? Object.assign(M.deps, deps) : Object.assign({}, deps));
-  if (deps.scene) ensureMarkers(deps.scene);
+  const missing = REQUIRED.filter((k) => !deps[k]);
+  if (missing.length) {
+    throw new Error('missions.init(): missing ' + missing.join(', ') +
+      ' — deps must be { car, scene, tiles, collide } (the HUD strip and markers cannot work without them)');
+  }
+  M.deps = M.deps ? Object.assign(M.deps, deps) : Object.assign({}, deps);
+  ensureMarkers(M.deps.scene);
   buildDom();
   loadSave();
   applyUpgrades();
-  if (M.deps.tiles) buildGraph(M.deps.tiles);
+  buildGraph(M.deps.tiles);
   syncMenu();
-}
-
-function tryBootstrap() {
-  if (depsReady()) return true;
-  const g = typeof window !== 'undefined' ? window.__g : null;
-  if (!g || !g.scene || !g.car || !g.tiles) return false;
-  init({
-    scene: g.scene, camera: g.camera, car: g.car, tiles: g.tiles,
-    collide: g.collide, getLandmarks: () => [], getStreet: null,
-  });
-  return true;
 }
 
 function carPos() { return M.deps.car.pos; }
@@ -608,7 +591,10 @@ function startGameIfMenuOpen() {
 }
 
 export function start(id) {
-  if (!depsReady() && !tryBootstrap()) return { ok: false, reason: 'not-ready' };
+  if (!depsReady()) {
+    noStart('المهام مش متوصّلة باللعبة. قول للمهندس: init ناقصه scene أو tiles أو collide.');
+    return { ok: false, reason: 'not-ready' };
+  }
   const def = DEFS.find((d) => d.id === id);
   if (!def) return { ok: false, reason: 'unknown' };
   if (!unlocked(def)) return { ok: false, reason: 'locked', need: def.need };
@@ -757,7 +743,7 @@ function onStrike(drop) {
 }
 
 function tick(dt) {
-  if (!depsReady()) { if (!tryBootstrap()) return; }
+  if (!depsReady()) return;
   if (!MK.ring && M.deps.scene) ensureMarkers(M.deps.scene);
 
   if (M.st === 'active' && M.run) {
