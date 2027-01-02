@@ -2,6 +2,7 @@ import * as THREE from '../vendor/three.module.js';
 import { installHud } from './hud.js';
 import { installStreetlife } from './streetlife.js';
 import { S } from './state.js';
+import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle } from './vehicle.js';
 import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js';
 import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js';
 import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js';
@@ -168,7 +169,6 @@ const signMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.
 const shutterMat = new THREE.MeshLambertMaterial({ map: shutterTex, vertexColors: true, side: THREE.DoubleSide });
 const awningMat = new THREE.MeshLambertMaterial({ map: awningTex, vertexColors: true, side: THREE.DoubleSide });
 const acMat = new THREE.MeshLambertMaterial({ color: 0xcfcac0 });
-const carBodyMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 const poleMat = new THREE.MeshLambertMaterial({ color: 0x6e6a62 });
 const wireMat = new THREE.LineBasicMaterial({ color: 0x22201d });
 const windowTex = makeWallTexture();
@@ -804,15 +804,39 @@ async function getJSON(url) {
   return r.json();
 }
 
+// Tiles are built from a shared road grid, so a tile built before its neighbours
+// exists produces different buildings and props than the same tile built after them.
+// Fetching is async and finishes in any order, so building on arrival made the city
+// different on every visit. Now a tile's data is only kept until every fetch in the
+// current batch is done, then the whole batch is built farthest-first: same order,
+// same city, every time.
+const pendingTiles = new Map();
+
 async function loadTile(tx, tz) {
   const key = tx + '_' + tz;
-  if (tiles.has(key) || loading.has(key) || !EXIST.has(key)) return;
+  if (tiles.has(key) || loading.has(key) || pendingTiles.has(key) || !EXIST.has(key)) return;
   loading.add(key);
   try {
     const data = await getJSON(CITY === 'khartoum' ? `./data/tiles/${key}.json.gz` : `./data/${CITY}/tiles/${key}.json.gz`);
-    if (!tiles.has(key)) { buildTile(tx, tz, data); updatePropLod(car.pos.x, car.pos.y); }
+    if (!tiles.has(key)) pendingTiles.set(key, { tx, tz, data });
   } catch (e) { /* tile missing: fine */ }
   loading.delete(key);
+  if (loading.size === 0) drainTiles();
+}
+
+function drainTiles() {
+  if (!pendingTiles.size) return;
+  const cx = car.pos.x, cz = car.pos.y;
+  const list = [...pendingTiles.entries()].map(([k, v]) => {
+    const p = k.split('_').map(Number);
+    return { k, v, d: Math.hypot((p[0] + 0.5) * TILE - cx, (p[1] + 0.5) * TILE - cz) };
+  }).sort((a, b) => b.d - a.d);
+  pendingTiles.clear();
+  for (const it of list) {
+    if (tiles.has(it.k)) continue;
+    buildTile(it.v.tx, it.v.tz, it.v.data);
+  }
+  updatePropLod(cx, cz);
 }
 
 const PROP_RANGE = 380;
@@ -866,42 +890,8 @@ function updateStreaming(cx, cz) {
 // ---------------------------------------------------------------- car
 const car = S.car;   // owned by js/state.js
 
-const VEHICLES = {
-  rickshaw: { name: 'ركشة', accel: 3.0, max: 20, brakeDecel: 7.4, revAccel: 1.8, revMax: 5,
-              wheelbase: 1.95, maxSteer: 0.62, latMax: 6.2, drag: 0.02, roll: 0.08, color: 0xd9a52b },
-  amjad:    { name: 'أمجاد', accel: 2.6, max: 24, brakeDecel: 7.2, revAccel: 1.5, revMax: 4.5,
-              wheelbase: 2.6, maxSteer: 0.55, latMax: 5.6, drag: 0.02, roll: 0.09, color: 0xdcd6c6 },
-  taxi:     { name: 'تاكسي', accel: 4.0, max: 31, brakeDecel: 8.8, revAccel: 2.4, revMax: 6,
-              wheelbase: 2.7, maxSteer: 0.52, latMax: 7.4, drag: 0.015, roll: 0.07, color: 0xe8d24a },
-  karro:    { name: 'كارو',  accel: 1.1, max: 6.5, brakeDecel: 4.0, revAccel: 0.9, revMax: 2.5,
-              wheelbase: 2.2, maxSteer: 0.75, latMax: 5.0, drag: 0.03, roll: 0.25, color: 0x8a6a45 },
-  private:  { name: 'عربية خاصة', accel: 5.2, max: 38, brakeDecel: 9.6, revAccel: 2.8, revMax: 7,
-              wheelbase: 2.85, maxSteer: 0.5, latMax: 8.4, drag: 0.012, roll: 0.06, color: 0x2f4a63 },
-};
-let vehicle = 'rickshaw';
-const carGroup = new THREE.Group();
-let carShadowPlane = null;
 scene.add(carGroup);
-{
-  const c = document.createElement('canvas');
-  c.width = 64; c.height = 64;
-  const g2 = c.getContext('2d');
-  // contact shadow only: the sun casts the real one now, so this is the dark line
-  // where the tyres meet the road, not a stain under the whole vehicle
-  const grd = g2.createRadialGradient(32, 32, 1, 32, 32, 30);
-  grd.addColorStop(0, 'rgba(28,24,18,0.17)');
-  grd.addColorStop(0.42, 'rgba(28,24,18,0.10)');
-  grd.addColorStop(0.72, 'rgba(28,24,18,0.035)');
-  grd.addColorStop(1, 'rgba(28,24,18,0)');
-  g2.fillStyle = grd; g2.fillRect(0, 0, 64, 64);
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.9),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false,
-      blending: THREE.NormalBlending, opacity: 1 }));
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.09;
-  carShadowPlane = shadow;
-  carGroup.add(shadow);
-}
+initCarShadow();
 
 function box(w, h, d, color, x, y, z, rot) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
@@ -922,28 +912,7 @@ function box(w, h, d, color, x, y, z, rot) {
 
 
 
-function shadowCar(group) {
-  group.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.type !== 'PlaneGeometry') o.castShadow = true; });
-}
 
-function buildVehicle(kind) {
-  while (carGroup.children.length) {
-    const c = carGroup.children.pop();
-    if (c === carShadowPlane) continue;
-    if (c.geometry) c.geometry.dispose();
-  }
-  const spec = VEHICLES[kind];
-  let parts;
-  if (kind === 'rickshaw') parts = rickshawParts(spec.color);
-  else if (kind === 'taxi') parts = sedanParts(spec.color, true);
-  else if (kind === 'private') parts = sedanParts(spec.color, false);
-  else if (kind === 'amjad') parts = pickupParts(spec.color);
-  else parts = cartParts(spec.color);
-  const mesh = new THREE.Mesh(partsGeo(parts), carBodyMat);
-  mesh.castShadow = true; mesh.receiveShadow = true;
-  carGroup.add(mesh);
-  if (carShadowPlane) carGroup.add(carShadowPlane);
-}
 
 const ICONS = {
   play: '<svg viewBox="0 0 24 24" width="20" height="20" role="img" aria-label="ابدأ"><path d="M7.6 5.5 17.6 12 7.6 18.5Z" fill="currentColor"/></svg>',
@@ -963,13 +932,6 @@ const VEH_SVG = {
 
 
 
-function setVehicle(kind) {
-  vehicle = kind;
-  buildVehicle(kind);
-  shadowCar(carGroup);
-  car.v = 0; car.lat = 0;
-  document.querySelectorAll('.veh').forEach((el) => el.classList.toggle('on', el.dataset.k === kind));
-}
 buildVehicle('rickshaw');
 shadowCar(carGroup);
 
@@ -1288,7 +1250,7 @@ function stepCar(dt) {
     brake: input.brake || kbd.brake,
     hand: input.hand || kbd.hand,
   };
-  const spec = VEHICLES[vehicle];
+  const spec = VEHICLES[S.clock.vehicle];
   physicsStep(car, inp, spec, dt);
 
   const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
@@ -1533,7 +1495,7 @@ document.addEventListener('visibilitychange', () => {
 
 function updateAudio(dt) {
   if (!audio || !actx) return;
-  const spec = VEHICLES[vehicle];
+  const spec = VEHICLES[S.clock.vehicle];
   const sp = Math.abs(car.v);
   const throttle = (input.gas || kbd.gas) ? 1 : 0;
   const braking = (input.brake || kbd.brake) ? 1 : 0;
@@ -1607,7 +1569,7 @@ const smoothstep = (t) => t * t * (3 - 2 * t);
 function addTrauma(v) { car.trauma = Math.min(1, (car.trauma || 0) + v); }
 
 function stepCamera(dt) {
-  const spec = VEHICLES[vehicle];
+  const spec = VEHICLES[S.clock.vehicle];
   const sp = Math.abs(car.v);
   const tSpeed = Math.min(1, sp / 33.3);            // 120 km/h reference
   const p = isPortrait();
@@ -1816,12 +1778,12 @@ async function boot() {
   const row = $('#vehRow');
   for (const [k, v] of Object.entries(VEHICLES)) {
     const el = document.createElement('div');
-    el.className = 'veh' + (k === vehicle ? ' on' : '');
+    el.className = 'veh' + (k === S.clock.vehicle ? ' on' : '');
     el.dataset.k = k;
     el.innerHTML = VEH_SVG[k] + '<span>' + v.name + '</span>';
     el.setAttribute('role', 'button');
     el.setAttribute('tabindex', '0');
-    el.setAttribute('aria-pressed', k === vehicle ? 'true' : 'false');
+    el.setAttribute('aria-pressed', k === S.clock.vehicle ? 'true' : 'false');
     el.setAttribute('aria-label', 'اختيار ' + v.name);
     el.onclick = () => {
       setVehicle(k);
@@ -1846,6 +1808,7 @@ async function boot() {
   updateStreaming(car.pos.x, car.pos.y);
   window.__g = {
     car, carGroup, tiles, loading, input, scene, renderer, camera, THREE, META: meta, ready: true, fps: 0,
+    freeze: () => { HARNESS_FREEZE = true; }, unfreeze: () => { HARNESS_FREEZE = false; },
     drive: (g, b, s) => { input.gas = !!g; input.brake = !!b; input.steer = s || 0; },
     audio: () => ({
       state: actx ? actx.state : 'none',
@@ -1870,7 +1833,7 @@ async function boot() {
     // physics-only run at a fixed step, for the driving acceptance tests
     physSim: (n, dt, inp) => {
       const st = { v: car.v, heading: car.heading, lat: car.lat, steer: car.steer || 0 };
-      const spec = VEHICLES[vehicle];
+      const spec = VEHICLES[S.clock.vehicle];
       const out = { slipMaxDeg: 0, slipEndDeg: 0, yawRate: 0, v: 0, headingDeg: 0, gripOver: 0 };
       for (let i = 0; i < n; i++) {
         physicsStep(st, inp, spec, dt);
@@ -1934,6 +1897,9 @@ function degradeQuality() {
   }
 }
 
+// Harness only: freezes the simulation so two runs measure the same scene.
+let HARNESS_FREEZE = false;
+
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -1949,13 +1915,15 @@ function frame(now) {
   sun.position.copy(SUN_DIR).multiplyScalar(260).add(sun.target.position);
   sun.target.updateMatrixWorld();
   const frozen = performance.now() < hitStopUntil;
-  if (running && !frozen) { stepCar(dt); updateStreaming(car.pos.x, car.pos.y); }
-  if (LIFE) { LIFE.stepTraffic(dt); LIFE.stepPeds(dt, now / 1000); LIFE.stepDust(dt, now / 1000); }
-  propT += dt; if (propT > 0.4) { propT = 0; updatePropLod(car.pos.x, car.pos.y); }
-  stepDebris(dt);
-  stepFlash();
-  updateAudio(dt);
-  stepCamera(dt);
+  if (!HARNESS_FREEZE) {
+    if (running && !frozen) { stepCar(dt); updateStreaming(car.pos.x, car.pos.y); }
+    if (LIFE) { LIFE.stepTraffic(dt); LIFE.stepPeds(dt, now / 1000); LIFE.stepDust(dt, now / 1000); }
+    propT += dt; if (propT > 0.4) { propT = 0; updatePropLod(car.pos.x, car.pos.y); }
+    stepDebris(dt);
+    stepFlash();
+    updateAudio(dt);
+    stepCamera(dt);
+  }
   if (HUD) HUD.stepHud(dt);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
