@@ -3,9 +3,16 @@ import { S } from './state.js';
 import { partsGeo } from './geometry.js';
 import { rickshawParts, sedanParts, pickupParts, cartParts } from './vehicleparts.js';
 
+const car = S.car;   // owned by js/state.js
+
 // The world the vehicle reads: tile map and tile size, bound once from main.js.
 const W = { tiles: null, TILE: 1024 };
 export function bindWorld(d) { if (d.tiles) W.tiles = d.tiles; if (d.TILE) W.TILE = d.TILE; }
+
+// What the vehicle step needs from main.js: the input state, the car's light, and
+// the impact reaction that lives with the debris it spawns.
+const E = { input: null, kbd: null, readKeys: null, headLight: null, collideReaction: null };
+export function bindStep(d) { Object.assign(E, d); }
 
 // ---------------------------------------------------------------- vehicles
 // Every part is baked into ONE vertex-coloured mesh, so a readable silhouette
@@ -180,4 +187,48 @@ export function inWater(x, z) {
     }
   }
   return false;
+}
+
+export function stepCar(dt) {
+  const { input, kbd, readKeys, headLight, collideReaction } = E;
+  readKeys();
+  const inp = {
+    steer: input.steer || kbd.steer,
+    gas: input.gas || kbd.gas,
+    brake: input.brake || kbd.brake,
+    hand: input.hand || kbd.hand,
+  };
+  const spec = VEHICLES[S.clock.vehicle];
+  physicsStep(car, inp, spec, dt);
+
+  const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+  const rx = Math.cos(car.heading), rz = -Math.sin(car.heading);
+  let nx = car.pos.x + (fx * car.v + rx * car.lat) * dt;
+  let nz = car.pos.y + (fz * car.v + rz * car.lat) * dt;
+
+  if (collide(nx, nz)) {
+    const vBefore = Math.abs(car.v);
+    if (!collide(car.pos.x, nz)) { nx = car.pos.x; car.v *= 0.45; }
+    else if (!collide(nx, car.pos.y)) { nz = car.pos.y; car.v *= 0.45; }
+    else { nx = car.pos.x; nz = car.pos.y; car.v *= -0.12; car.lat = 0; }
+    const dvHit = Math.abs(vBefore - Math.abs(car.v));
+    if (dvHit > 1.5) collideReaction(dvHit, nx, nz);
+  }
+  if (inWater(nx, nz)) { nx = car.pos.x; nz = car.pos.y; car.v *= -0.15; car.lat = 0; }
+  car.pos.set(nx, nz);
+  car.speedKmh = Math.abs(car.v) * 3.6;
+  carGroup.position.set(nx, 0, nz);
+  carGroup.rotation.y = car.heading;
+  headLight.position.set(nx + Math.sin(car.heading) * 7, 1.4, nz + Math.cos(car.heading) * 7);
+  // weight transfer: lean out of the turn, nose down under braking, up under power
+  const yaw = car.yawRate || 0;
+  const accel = (car.v - (car.prevV || 0)) / Math.max(dt, 1e-3);
+  car.prevV = car.v;
+  const tRoll = Math.max(-0.10, Math.min(0.10, yaw * car.v * 0.011));
+  const tPitch = Math.max(-0.055, Math.min(0.045, accel * 0.0055));
+  const k = 1 - Math.exp(-9 * dt);
+  car.roll = (car.roll || 0) + (tRoll - (car.roll || 0)) * k;
+  car.pitch = (car.pitch || 0) + (tPitch - (car.pitch || 0)) * k;
+  carGroup.rotation.z = car.roll;
+  carGroup.rotation.x = -car.pitch;
 }
