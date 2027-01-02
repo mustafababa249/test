@@ -66,6 +66,11 @@
   .menuHead{text-align:center}
   #start h1{margin:0;font-size:40px;letter-spacing:2px;color:#F2E9DA;text-shadow:0 3px 22px rgba(46,132,150,.45)}
   .sub{margin:2px 0 0;font-size:13px;color:#D6C6AE;opacity:.9}
+  /* Nothing a player could try to use shows before the game can respond to it: the
+     loading screen was showing the vehicle and time-of-day chips, half rendered. */
+  body.loading #vehRow, body.loading #todRow, body.loading #wheelZone, body.loading #pedals,
+  body.loading #hand, body.loading #speed, body.loading #street, body.loading #map,
+  body.loading #tod, body.loading #turn, body.loading #lm, body.loading #credit{visibility:hidden}
   #vehRow{display:flex;gap:8px;justify-content:center;flex-wrap:nowrap;width:100%}
   .veh{position:relative;flex:1 1 0;max-width:132px;padding:7px 4px 6px;border-radius:13px;
     border:1.5px solid rgba(214,198,174,.22);background:rgba(11,26,31,.62);color:#D6C6AE;
@@ -133,7 +138,7 @@
   #err button:active{background:#F2A94B}
 </style>
 </head>
-<body>
+<body class="loading">
 <canvas id="c"></canvas>
 <div class="hud">
   <div id="speed"><b>0</b><span>كم/س</span></div>
@@ -218,7 +223,7 @@
     if (p > pct) pct = p;
     if (pct > 100) pct = 100;
     if (pct < 100) barEl.style.width = pct.toFixed(1) + '%';
-    if (pct >= 100) stopIndet();
+    if (pct >= 100) { stopIndet(); document.body.classList.remove('loading'); }
     if (msg) { goEl.textContent = msg; lastBootMsg = Date.now(); slowStep = 0; }
   }
   function fail(msg) {
