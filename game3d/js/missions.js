@@ -63,12 +63,16 @@ const DEFS = [
   {
     id: 'cleanrun', type: 'cleanrun', title: 'مشوار نضيف', tag: 'مهمة ٢',
     sub: 'خمس نقط من غير خبطة', limit: 90, checkpoints: 5, strikeSec: 8, maxStrikes: 3,
+    brief: 'العربية دي للعميل، سلّمها زي ما هي',
+    outro: { ok: 'العميل خد عربيته وقال تمام', strikes: 'العميل شاف الخدش، ما عجبه', time: 'العميل زهج ومشي' },
     unlock: (s) => s.deliveries >= 1,
     need: 'بعد أول توصيل',
   },
   {
     id: 'pickups', type: 'pickups', title: 'لمّ الطلبات', tag: 'مهمة ٣',
     sub: 'ستة طلبات في الدايرة', limit: 110, count: 6, radius: 700, bonusSec: 5,
+    brief: 'الناس مستنية طلباتها، لمّها كلها',
+    outro: { ok: 'كل الطلبات وصلت، الناس شكرتك', time: 'في ناس ما لحقت طلباتها' },
     unlock: (s) => s.completed >= 2,
     need: 'بعد مهمتين',
   },
@@ -88,30 +92,41 @@ const DEFS = [
 // Sudanese, the way the street actually talks — never formal.
 const PASSENGERS = [
   { name: 'سالم', dest: 'السوق العربي', why: 'يلحق يشتري بضاعة قبل ما السوق يقفل',
+    brief: 'أنا سالم، رايح السوق العربي، يلا نلحق قبل ما يقفل',
     hello: 'يلا يا زول، أنا مستعجل شديد', thanks: 'الله يخليك، وصلت بدري', rough: 'يا زول سواقتك خشنة، بطني اتقلبت' },
-  { name: 'حسبو', dest: 'المستشفى التعليمي', why: 'رايح يشوف أمه', 
+  { name: 'حسبو', dest: 'المستشفى التعليمي', why: 'رايح يشوف أمه',
+    brief: 'أنا حسبو، رايح أشوف أمي في المستشفى',
     hello: 'دقّس على كيفك، الوكت ما بضيق', thanks: 'شكراً يا حبيب، ربنا يبارك فيك', rough: 'خبّطتنا يا زول، بالراحة' },
-  { name: 'تغريد', dest: 'جامعة الخرطوم', why: 'عندها محاضرة', 
+  { name: 'تغريد', dest: 'جامعة الخرطوم', why: 'عندها محاضرة',
+    brief: 'أنا تغريد، عندي محاضرة في الجامعة',
     hello: 'لو سمحت بسرعة، المحاضرة بدت', thanks: 'تسلم، وصلت قبل الوقت', rough: 'كده ما بنوصل، بالراحة شوية' },
-  { name: 'عوض', dest: 'الحاج يوسف', why: 'راجع البيت بعد الشغل', 
+  { name: 'عوض', dest: 'الحاج يوسف', why: 'راجع البيت بعد الشغل',
+    brief: 'أنا عوض، راجع البيت بعد الشغل، على راحتك',
     hello: 'على راحتك، أنا مش مستعجل', thanks: 'الله يديك العافية', rough: 'يا زول الطريق ده كلو خبطات' },
-  { name: 'نضال', dest: 'سوق ليبيا', why: 'رايحة تشتري حاجة للبيت', 
+  { name: 'نضال', dest: 'سوق ليبيا', why: 'رايحة تشتري حاجة للبيت',
+    brief: 'أنا نضال، رايحة سوق ليبيا أشتري حاجة للبيت',
     hello: 'أنا رايحة سوق ليبيا، تعرف الطريق؟', thanks: 'تسلم يا زول', rough: 'بطني وجعتني من الخبطات' },
-  { name: 'مجتبى', dest: 'المطار القديم', why: 'يلحق رحلة', 
+  { name: 'مجتبى', dest: 'المطار القديم', why: 'يلحق رحلة',
+    brief: 'أنا مجتبى، عندي طيارة، ما عندي وقت',
     hello: 'يا زول أسرع، الطيارة ما بتستنى', thanks: 'وصلت! الله يسترك', rough: 'كده الطيارة طارت' },
-  { name: 'هالة', dest: 'شارع الجمهورية', why: 'عندها موعد', 
+  { name: 'هالة', dest: 'شارع الجمهورية', why: 'عندها موعد',
+    brief: 'أنا هالة، عندي موعد والوقت قرب',
     hello: 'يلا نمشي، عندي موعد', thanks: 'شكراً، وصلت في الوقت', rough: 'الموعد فات بسبب الخبطات' },
-  { name: 'الشفيع', dest: 'الديوم الشرقية', why: 'يرجع من السوق', 
+  { name: 'الشفيع', dest: 'الديوم الشرقية', why: 'يرجع من السوق',
+    brief: 'أنا الشفيع، راجع من السوق للديوم',
     hello: 'أهلاً، أنا رايح الديوم', thanks: 'تسلم يا حبيب', rough: 'شكلنا ما بنوصل كده' },
-  { name: 'عثمان', dest: 'بحري', why: 'رايح لخوه', 
+  { name: 'عثمان', dest: 'بحري', why: 'رايح لخوه',
+    brief: 'أنا عثمان، رايح بحري أشوف أخوي',
     hello: 'بحري يا زول، ولو تقدر بسرعة', thanks: 'الله يبارك فيك', rough: 'بالراحة، العربية دي بتخبّط' },
-  { name: 'أميرة', dest: 'الرياض', why: 'راجعة من الشغل', 
+  { name: 'أميرة', dest: 'الرياض', why: 'راجعة من الشغل',
+    brief: 'أنا أميرة، راجعة من الشغل، تعبت',
     hello: 'الرياض، على راحتك', thanks: 'تسلم، سواقة نضيفة', rough: 'المرة الجاية باخد حافلة' },
 ];
 
 // the old man is not from the pool: he is the whole point of his mission
 const SHAIB = {
   name: 'العم عبد الله', dest: 'بيت ابنه', why: 'رايح يقعد مع أولاده',
+  brief: 'أنا العم عبد الله، رايح بيت ابني، بالراحة عليّ',
   hello: 'بالراحة يا ولدي، أنا كبير وما بحب السرعة',
   thanks: 'الله يبارك فيك، سواقة هادية والله',
   rough: 'نزّلني هنا، أنا خايف',
@@ -693,6 +708,9 @@ export function start(id) {
   closeSheet();
   syncMarkers();
   paintStrip(true);
+  // who is in the car and where they are going, before the driving starts
+  const brief = run0.pax ? run0.pax.brief : def.brief;
+  if (brief) flashStrip(brief, 4200, 'brief');
   return { ok: true, id: def.id };
 }
 
@@ -795,6 +813,49 @@ function onStrike(drop, wall) {
   else flashStrip('خبطة!');
 }
 
+// A near miss: a car passing close and closing on him while he is moving at speed.
+// Deliberately generous — weaving through slow traffic must cost nothing, a real close
+// call at speed costs one of his three. Thresholds approved by the director:
+// above 25 km/h, a car within 2.5 m of the nose or the flank, moving toward the car,
+// at most one complaint per car every 2.5 s.
+const NEAR = { speedKmh: 25, gap: 2.5, cooldown: 2.5, lookahead: 30 };
+
+function nearMiss(run0, dt) {
+  const obs = M.deps && M.deps.obstacles;
+  if (!obs || !obs.length) return;
+  if (speedKmh() < NEAR.speedKmh) return;
+  const car = M.deps.car;
+  const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+  const rx = Math.cos(car.heading), rz = -Math.sin(car.heading);
+  const noseX = car.pos.x + fx * 1.8, noseZ = car.pos.y + fz * 1.8;
+  if (!run0.obsPrev) { run0.obsPrev = {}; run0.obsCool = {}; }
+  for (let i = 0; i < obs.length; i++) {
+    const o = obs[i];
+    if (!o || o.x == null || o.z == null) continue;
+    const dx = o.x - car.pos.x, dz = o.z - car.pos.y;
+    if (Math.hypot(dx, dz) > NEAR.lookahead) { run0.obsPrev[i] = { x: o.x, z: o.z }; continue; }
+    const prev = run0.obsPrev[i];
+    let closing = false;
+    if (prev) {
+      const ovx = (o.x - prev.x) / Math.max(dt, 1e-3), ovz = (o.z - prev.z) / Math.max(dt, 1e-3);
+      closing = (ovx * -dx + ovz * -dz) / Math.max(1, Math.hypot(dx, dz)) > 1.0;   // m/s toward him
+    }
+    run0.obsPrev[i] = { x: o.x, z: o.z };
+    if (!closing) continue;
+    const r = o.r || 1.2;
+    const nose = Math.hypot(o.x - noseX, o.z - noseZ) - r;
+    const side = Math.abs(dx * rx + dz * rz) - r;
+    const ahead = dx * fx + dz * fz;
+    const close = nose < NEAR.gap || (side < NEAR.gap && ahead > -1.5 && ahead < 6);
+    if (!close) continue;
+    const last = run0.obsCool[i];
+    if (last !== undefined && run0.simT - last < NEAR.cooldown) continue;
+    run0.obsCool[i] = run0.simT;
+    scared('يا زول، العربية دي كادت تخبّطنا!');
+    break;
+  }
+}
+
 function scared(why) {
   const run0 = M.run;
   if (!run0) return;
@@ -848,6 +909,7 @@ function tick(dt) {
         run0.slide += dt;
         if (run0.slide > 0.45) { run0.slide = 0; scared('بالراحة في المنعطف، بطني'); }
       } else run0.slide = Math.max(0, run0.slide - dt);
+      nearMiss(run0, dt);
     }
     run0.prevV = v;
 
@@ -1027,6 +1089,8 @@ const CSS = `
 #msStrip .msTop{display:flex;align-items:baseline;gap:6px;font:700 13px/1.1 'Khat',system-ui,sans-serif}
 #msStrip .msTop small{font:600 10px/1 inherit;opacity:.6}
 #msStrip .msSub{font:400 10px/1.2 inherit;opacity:.72;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#msStrip.brief .msMid{max-width:430px}
+#msStrip.brief .msSub{white-space:normal;line-height:1.4;font-size:11px;opacity:.95}
 #msStrip .msBar{height:3px;border-radius:2px;background:rgba(242,233,218,.16);margin-top:5px;overflow:hidden}
 #msStrip .msBar i{display:block;height:100%;width:0;background:#d6a64a;transition:width .2s}
 #msStrip .msRight{text-align:center;min-width:52px}
@@ -1212,7 +1276,7 @@ function syncMenu() {
   if (D.sheet && D.sheet.classList.contains('on') && D.sheet.dataset.kind === 'missions') openSheet('missions');
 }
 
-let paintT = 0, flashUntil = 0, flashText = '';
+let paintT = 0, flashUntil = 0, flashText = '', flashBrief = false;
 
 function paintStrip(force) {
   if (!domBuilt || !D.strip) return;
@@ -1246,14 +1310,24 @@ function paintStrip(force) {
   else if (run0.phase === 'pickup' && run0.target && d2(p.x, p.y, run0.target.x, run0.target.z) < 30) {
     hint = speedKmh() < R.stopKmh ? 'قف ثانية…' : 'قف جوّه';
   }
-  if (hint) { D.sub.textContent = hint; D.sub.style.color = '#E0704E'; D.sub.style.opacity = '1'; }
-  else { D.sub.style.color = ''; D.sub.style.opacity = ''; }
+  if (hint) {
+    D.sub.textContent = hint;
+    D.sub.style.color = now < flashUntil && flashBrief ? '#F2E9DA' : '#E0704E';
+    D.sub.style.opacity = '1';
+  } else { D.sub.style.color = ''; D.sub.style.opacity = ''; }
+  if (D.strip) D.strip.classList.toggle('brief', now < flashUntil && flashBrief);
 }
 
-function flashStrip(text) {
+function flashStrip(text, holdMs, kind) {
   flashText = text;
-  flashUntil = nowMs() + 1300;
-  if (domBuilt && D.sub) { D.sub.textContent = text; D.sub.style.color = '#f0c464'; D.sub.style.opacity = '1'; }
+  flashBrief = kind === 'brief';
+  flashUntil = nowMs() + (holdMs || 1300);
+  if (domBuilt && D.sub) {
+    D.sub.textContent = text;
+    D.sub.style.color = flashBrief ? '#F2E9DA' : '#f0c464';
+    D.sub.style.opacity = '1';
+    if (D.strip) D.strip.classList.toggle('brief', flashBrief);
+  }
 }
 
 const WHY = {
@@ -1302,9 +1376,11 @@ function showCard(ok, reason, extra) {
                   : ['أحسن وقت', best ? fmtTime(best.t) : '—']);
   rows.push(['قروشك', fmtNum(save.money) + ' قرش']);
 
+  const outro = run0.def.outro;
+  const after = outro ? (ok ? (outro.ok || '') : (outro[reason] || outro.time || '')) : '';
   const line = isDelivery && pax
     ? pax.name + ': ' + (ok && !rough ? pax.thanks : pax.rough)
-    : (WHY[reason] || '');
+    : (after || WHY[reason] || '');
 
   box.innerHTML =
     '<h2 class="' + (ok ? 'win' : 'lose') + '">' + (ok ? (run0.type === 'delivery' ? 'وصلت!' : 'تمام!') : 'ما كملتش') + '</h2>' +
