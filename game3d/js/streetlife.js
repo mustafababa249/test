@@ -202,7 +202,7 @@ export function installStreetlife(S) {
     const juncs = [];
     for (const c of clusters.values()) {
       if (c.n < 2) continue;
-      const J = { id: juncs.length, x: c.x / c.n, z: c.z / c.n, r: c.w / 2 + 3.2, occ: -1, occT: 0, claim: -1, claimT: 0, mid: false };
+      const J = { id: juncs.length, x: c.x / c.n, z: c.z / c.n, r: c.w / 2 + 3.2, occ: -1, occT: 0, claim: -1, claimT: 0, q: [], mid: false };
       juncs.push(J);
       for (const e of c.ends) edges[e.e].endJ[e.end] = J;
     }
@@ -226,7 +226,7 @@ export function installStreetlife(S) {
           const jx = ax + r1x * t, jz = az + r1z * t;
           let dup = null;
           for (const J of juncs) if (Math.hypot(J.x - jx, J.z - jz) < 9) { dup = J; break; }
-          const J = dup || { id: juncs.length, x: jx, z: jz, r: Math.max(A.w, B.w) / 2 + 3.0, occ: -1, occT: 0, claim: -1, claimT: 0, mid: true };
+          const J = dup || { id: juncs.length, x: jx, z: jz, r: Math.max(A.w, B.w) / 2 + 3.0, occ: -1, occT: 0, claim: -1, claimT: 0, q: [], mid: true };
           if (!dup) juncs.push(J);
           const sa = A.cum[i] + t * (A.cum[i + 1] - A.cum[i]);
           const sb = B.cum[it.i] + u * (B.cum[it.i + 1] - B.cum[it.i]);
@@ -528,17 +528,48 @@ export function installStreetlife(S) {
     playerPrev.x = px; playerPrev.z = pz;
     const playerSpeed = Math.hypot(pvx, pvz);
 
-    // junction occupancy for this frame, plus who holds the box
-    const near = gridQuery(NET.jGrid, px, pz, JCELL, 150);
+    // Junction work is done for every junction that has a car near it, not just the ones
+    // near the player: a car 200 m away still has to be let through its own junction.
+    const near = [], seenJ = new Set();
+    for (const c of cars) {
+      if (c.e < 0) continue;
+      for (const J of gridQuery(NET.jGrid, c.px, c.pz, JCELL, 60)) {
+        if (seenJ.has(J.id)) continue;
+        seenJ.add(J.id);
+        near.push(J);
+      }
+    }
     for (const J of near) {
       J.occ = -1;
       if (J.claim >= 0 && clock - J.claimT > 6) J.claim = -1;      // stale claim
     }
+    for (const J of NET.juncs) {
+      if (J.occ >= 0 && clock - J.occT > 2) J.occ = -1;            // nobody has been in it for 2 s
+    }
+
     for (const c of cars) {
       for (const J of near) {
         if (J.occ < 0 && Math.hypot(c.px - J.x, c.pz - J.z) < J.r) { J.occ = c.idx; J.occT = clock; }
         if (J.claim === c.idx && Math.hypot(c.px - J.x, c.pz - J.z) > J.r + 9) J.claim = -1;
       }
+    }
+    // Exactly one car is let into each junction per frame, decided here, before any of
+    // them moves. Deciding it per car in the movement loop let two cars take the same box
+    // in the same frame, which is what the conflicts were.
+    for (const J of near) {
+      J.go = -1;
+      if (J.occ >= 0) continue;
+      if (clock - (J.entryT || -99) < 1.6) continue;
+      let bestD = 1e9, bestI = -1, bestMoving = 1e9, movingI = -1;
+      for (const o of cars) {
+        if (o.e < 0) continue;
+        const d = Math.hypot(o.px - J.x, o.pz - J.z);
+        if (d < J.r || d > J.r + 10) continue;
+        if ((J.x - o.px) * o.fx + (J.z - o.pz) * o.fz < -2) continue;   // it is leaving
+        if (d < bestD) { bestD = d; bestI = o.idx; }
+        if (o.v > 0.5 && d < bestMoving) { bestMoving = d; movingI = o.idx; }
+      }
+      J.go = movingI >= 0 ? movingI : bestI;    // a car that is actually moving first
     }
 
     for (const c of cars) {
@@ -600,25 +631,15 @@ export function installStreetlife(S) {
       const ja = junctionAhead(c);
       if (ja) {
         const J = ja.J;
-        const d0 = Math.hypot(c.px - J.x, c.pz - J.z);
-        let blocked = J.occ >= 0 && J.occ !== c.idx;
-        if (!blocked) {
-          for (const o of cars) {
-            if (o === c || o.e < 0) continue;
-            const od = Math.hypot(o.px - J.x, o.pz - J.z);
-            if (od > J.r + 8) continue;
-            if (od < d0 - 0.5 || (Math.abs(od - d0) <= 0.5 && o.idx < c.idx)) { blocked = true; break; }
-          }
-        }
-        if (blocked) {
+        if (J.go === c.idx && J.occ < 0) {
+          vT = Math.min(vT, Math.max(5.0, c.base * 0.9));           // keep the box moving
+          if (ja.d < 1.5) J.entryT = clock;
+        } else {
           c.yieldT += dt;
           const stopLine = J.r + 1.8;
           if (ja.d > stopLine) vT = Math.min(vT, Math.sqrt(Math.max(0, 2 * 4.2 * (ja.d - stopLine))));
           else vT = Math.min(vT, 1.0);
-          if (c.yieldT > 8) vT = Math.min(vT, 3.0);                 // never deadlock, inside the box or out
-        } else {
-          c.yieldT = 0;
-          vT = Math.min(vT, Math.max(3.4, c.base * 0.8));           // slow into the box
+          if (c.yieldT > 6) vT = Math.min(vT, 3.2);                 // a 6 s wait is a jam, creep
         }
       } else c.yieldT = 0;
 
@@ -1046,47 +1067,41 @@ export function installStreetlife(S) {
     step: (dt, n) => { for (let i = 0; i < (n || 1); i++) { stepTraffic(dt); stepPeds(dt, clock); drawTraffic(); } },
     draw: () => drawTraffic(),
     reseat: () => { seatAll(false); },
-    // harness: move the player along the road under him, so a density test drives the
-    // street instead of cutting through blocks in a straight line
-    advance: (dist) => {
-      const segs = segsNear(car.pos.x, car.pos.y, 60);
-      if (!segs.length) return false;
+    // harness: where the road under the player goes. The test moves the car, not this
+    // module — nothing here writes into S.car.
+    roadAt: (x, z) => {
+      const segs = segsNear(x, z, 60);
+      if (!segs.length) return null;
       let bd = 1e9, bp = null;
       for (const sg of segs) {
         const E = NET.edges[sg.e];
-        const q = segProj(E.p[sg.i][0], E.p[sg.i][1], E.p[sg.i + 1][0], E.p[sg.i + 1][1], car.pos.x, car.pos.y);
+        const q = segProj(E.p[sg.i][0], E.p[sg.i][1], E.p[sg.i + 1][0], E.p[sg.i + 1][1], x, z);
         if (q.d < bd) { bd = q.d; bp = { E, sg, q }; }
       }
-      if (!bp) return false;
+      if (!bp) return null;
       const a = bp.E.p[bp.sg.i], b = bp.E.p[bp.sg.i + 1];
       const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      const dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
-      car.pos.set(bp.q.px + dx * dist, bp.q.pz + dz * dist);
-      car.heading = Math.atan2(dx, dz);
-      return true;
+      return { x: bp.q.px, z: bp.q.pz, dx: (b[0] - a[0]) / L, dz: (b[1] - a[1]) / L };
     },
     edges: () => NET.edges.length,
     step: (dt, n) => { for (let i = 0; i < (n || 1); i++) { stepTraffic(dt); stepPeds(dt, clock); drawTraffic(); } },
     draw: () => drawTraffic(),
     reseat: () => { seatAll(false); },
-    // harness: move the player along the road under him, so a density test drives the
-    // street instead of cutting through blocks in a straight line
-    advance: (dist) => {
-      const segs = segsNear(car.pos.x, car.pos.y, 60);
-      if (!segs.length) return false;
+    // harness: where the road under the player goes. The test moves the car, not this
+    // module — nothing here writes into S.car.
+    roadAt: (x, z) => {
+      const segs = segsNear(x, z, 60);
+      if (!segs.length) return null;
       let bd = 1e9, bp = null;
       for (const sg of segs) {
         const E = NET.edges[sg.e];
-        const q = segProj(E.p[sg.i][0], E.p[sg.i][1], E.p[sg.i + 1][0], E.p[sg.i + 1][1], car.pos.x, car.pos.y);
+        const q = segProj(E.p[sg.i][0], E.p[sg.i][1], E.p[sg.i + 1][0], E.p[sg.i + 1][1], x, z);
         if (q.d < bd) { bd = q.d; bp = { E, sg, q }; }
       }
-      if (!bp) return false;
+      if (!bp) return null;
       const a = bp.E.p[bp.sg.i], b = bp.E.p[bp.sg.i + 1];
       const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      const dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
-      car.pos.set(bp.q.px + dx * dist, bp.q.pz + dz * dist);
-      car.heading = Math.atan2(dx, dz);
-      return true;
+      return { x: bp.q.px, z: bp.q.pz, dx: (b[0] - a[0]) / L, dz: (b[1] - a[1]) / L };
     },
     debugSeat: () => {
       const px = car.pos.x, pz = car.pos.y;
