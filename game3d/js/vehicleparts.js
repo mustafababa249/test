@@ -1,4 +1,4 @@
-import { P_BOX, P_TRAP, P_CYL } from './geometry.js?v=448c254989';
+import { P_BOX, P_TRAP, P_CYL } from './geometry.js?v=47de43b4bc';
 
 // Vehicle silhouettes as primitive lists. Each list is baked into one vertex-coloured
 // mesh by partsGeo(), so a detailed vehicle still costs a single draw call.
@@ -31,9 +31,28 @@ function rickshawParts(col) {
     P_BOX(0.58, 0.05, 0.05, DARKP, 0, 1.04, 0.26),                 // handlebar
     P_BOX(0.20, 0.10, 0.05, 0xcc3322, -0.46, 0.90, -1.20),         // tail lamps
     P_BOX(0.20, 0.10, 0.05, 0xcc3322, 0.46, 0.90, -1.20),
+    // Panel lines. Thin dark strips stand in for the seams and the waist crease: at four
+    // metres they read as a pressed panel, and they cost twelve triangles each.
+    P_BOX(1.36, 0.03, 0.02, 0x8a6520, 0, 1.02, 0.22),               // door seam, front
+    P_BOX(1.36, 0.03, 0.02, 0x8a6520, 0, 1.02, -1.02),              // door seam, rear
+    P_BOX(0.02, 0.26, 1.55, 0x8a6520, -0.675, 0.72, -0.42),         // waist crease, left
+    P_BOX(0.02, 0.26, 1.55, 0x8a6520, 0.675, 0.72, -0.42),          // waist crease, right
+    // The driver: head and shoulders above the cowl, so the rickshaw is not empty. Seen
+    // from the chase camera it is the one part of the car that moves with the road.
+    P_BOX(0.46, 0.30, 0.26, 0x2f3b4a, 0, 1.16, 0.52),               // shoulders
+    P_BOX(0.22, 0.22, 0.22, 0x6b4a34, 0, 1.42, 0.52),               // head
+    P_BOX(0.24, 0.06, 0.24, 0xe8e2d4, 0, 1.54, 0.52),               // cap
     ...wheel(0.30, 0.12, col, 0, 1.00, 0xfff2c9),
-    ...wheel(0.32, 0.16, col, -0.62, -0.62),
-    ...wheel(0.32, 0.16, col, 0.62, -0.62),
+    ...wheel(0.32, 0.16, col, -0.70, -0.62),
+    ...wheel(0.32, 0.16, col, 0.70, -0.62),
+    // Rear fenders over the outboard wheels: an arch that catches the light, which is
+    // what makes a wheel read at this distance rather than a dark disc.
+    P_BOX(0.16, 0.07, 0.78, col, -0.74, 0.60, -0.62, 0, 0, 0.22),
+    P_BOX(0.16, 0.07, 0.78, col, 0.74, 0.60, -0.62, 0, 0, -0.22),
+    P_BOX(0.14, 0.34, 0.10, col, -0.74, 0.46, -0.96),               // fender stay, rear
+    P_BOX(0.14, 0.34, 0.10, col, 0.74, 0.46, -0.96),
+    P_BOX(0.14, 0.30, 0.10, col, -0.74, 0.48, -0.28),               // fender stay, front
+    P_BOX(0.14, 0.30, 0.10, col, 0.74, 0.48, -0.28),
   ];
 }
 

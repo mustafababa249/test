@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.module.js';
-import { S } from './state.js?v=448c254989';
-import { partsGeo } from './geometry.js?v=448c254989';
-import { rickshawParts, sedanParts, pickupParts, cartParts } from './vehicleparts.js?v=448c254989';
+import { S } from './state.js?v=47de43b4bc';
+import { partsGeo } from './geometry.js?v=47de43b4bc';
+import { rickshawParts, sedanParts, pickupParts, cartParts } from './vehicleparts.js?v=47de43b4bc';
 
 const car = S.car;   // owned by js/state.js
 
@@ -61,6 +61,28 @@ export function shadowCar(group) {
   group.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.type !== 'PlaneGeometry') o.castShadow = true; });
 }
 
+// Tail lamps: one quad pair, one draw call, unlit so they read at night. The body is a
+// single baked mesh with no per-part emissive, so the lights have to be their own mesh.
+let lampMat = null;
+export function setLampGlow(braking, night) {
+  if (!lampMat) return;
+  lampMat.color.setHex(braking ? 0xff3a24 : (night > 0.3 ? 0x9e1c12 : 0x4c110b));
+}
+function lampMesh() {
+  if (!lampMat) lampMat = new THREE.MeshBasicMaterial({ color: 0x4c110b, side: THREE.DoubleSide });
+  const v = [];
+  for (const sx of [-0.46, 0.46]) {
+    const x0 = sx - 0.10, x1 = sx + 0.10, y0 = 0.85, y1 = 0.95, z = -1.253;
+    v.push(x0, y0, z, x1, y0, z, x1, y1, z, x0, y0, z, x1, y1, z, x0, y1, z);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, lampMat);
+  m.userData.kind = 'lamp';
+  return m;
+}
+
 export function buildVehicle(kind) {
   while (carGroup.children.length) {
     const c = carGroup.children.pop();
@@ -77,6 +99,7 @@ export function buildVehicle(kind) {
   const mesh = new THREE.Mesh(partsGeo(parts), carBodyMat);
   mesh.castShadow = true; mesh.receiveShadow = true;
   carGroup.add(mesh);
+  carGroup.add(lampMesh());
   if (carShadowPlane) carGroup.add(carShadowPlane);
 }
 

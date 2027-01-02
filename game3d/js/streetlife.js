@@ -1,9 +1,9 @@
 import * as THREE from '../vendor/three.module.js';
-import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=448c254989';
-import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=448c254989';
-import { softDot } from './textures.js?v=448c254989';
-import { obstacles } from './vehicle.js?v=448c254989';
-import * as MISSIONS from './missions.js?v=448c254989';
+import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=47de43b4bc';
+import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=47de43b4bc';
+import { softDot } from './textures.js?v=47de43b4bc';
+import { obstacles } from './vehicle.js?v=47de43b4bc';
+import * as MISSIONS from './missions.js?v=47de43b4bc';
 
 // Street life: traffic, people and dust.
 //
