@@ -234,6 +234,38 @@ Changing that shape breaks two modules at once; tell both specialists in the sam
 - Changing the feel is a separate job from changing this API. A feel change needs a
   before/after number from `tools/qa/measure-impact.js` and `measure-camera.js`.
 
+## Street-life interface (frozen)
+
+`installStreetlife(deps)` is called once, from the start button in `js/main.js`. Street
+life reads the world through this object and never imports from main. Every entry is
+either a live value or a live getter: a copied value freezes on the frame it was read,
+which is how `LANDMARKS` and `CLASSES` once went stale.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `scene` | THREE.Scene | where the props, traffic and peds are added |
+| `car` | live object | the car state, read-only; `pos.x`, `pos.y`, `heading`, `v` |
+| `camera` | THREE.Camera | for the dust and distance passes |
+| `tiles` | Map | the resident tile map, keyed `tx_tz` |
+| `DRIVABLE` | Set | road classes the car may drive |
+| `WIDTHS` | object | carriageway width per road class, metres |
+| `todHours` | `() => number` | **the clock, 0..24, live.** The hour drives the night pass: cars home, walkers thinning, the water cart gone, stools out at the stalls |
+
+`todHours` replaces the guarded read of `window.__g.todHours()` that street life shipped
+with. That read worked, but it fails silently: rename or move the global and night quietly
+stops happening with nothing in the console and nothing on screen. A dep key fails loudly,
+because the deps object is the one place the two modules agree on. `js/main.js` passes it
+as a getter (`todHours: () => todHours`), so it is always the current hour, not the hour at
+startup.
+
+**Read back from street life.** `window.__street.stalls()` returns one entry per placed tea
+stall, `{ x, z, yaw, top, r }`, built from the geometry that was actually placed, so it
+cannot drift from what is drawn. The night lamp in `js/main.js` uses it to put a warm point
+light on the nearest stall. Before the export existed the lamp matched the awning colours
+out of `streetlife.js`, which would have broken without a sound the day those colours
+changed. The same rule applies to anything else the two files need to agree on: name it in
+this table, do not reach for a global.
+
 ## The menu gate: why 20/39,793 was not a world
 
 The QA harness used to drain the streaming queue before reading the menu numbers. Draining

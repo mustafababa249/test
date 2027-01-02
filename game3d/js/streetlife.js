@@ -1,9 +1,9 @@
 import * as THREE from '../vendor/three.module.js';
-import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=5f2d732486';
-import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=5f2d732486';
-import { softDot } from './textures.js?v=5f2d732486';
-import { obstacles } from './vehicle.js?v=5f2d732486';
-import * as MISSIONS from './missions.js?v=5f2d732486';
+import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=691db0dffe';
+import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=691db0dffe';
+import { softDot } from './textures.js?v=691db0dffe';
+import { obstacles } from './vehicle.js?v=691db0dffe';
+import * as MISSIONS from './missions.js?v=691db0dffe';
 
 // Street life: traffic, people and dust.
 //
@@ -26,6 +26,21 @@ export function installStreetlife(S) {
   const { scene, car, camera, tiles, DRIVABLE, WIDTHS } = S;
 
   const rand = (a, b) => a + Math.random() * (b - a);
+
+  // The street at night is not the street with a blue filter on it. The clock lives in
+  // js/main.js, which owns time of day; this reads it and never writes it.
+  function nightFactor() {
+    const g = typeof window !== 'undefined' ? window.__g : null;
+    const h = g && typeof g.todHours === 'function' ? g.todHours() : 13;
+    if (h >= 19.6) return clamp((h - 19.6) / 0.9, 0, 1);
+    if (h <= 6.4) return clamp((6.4 - h) / 0.9, 0, 1);
+    return 0;
+  }
+  // cars that stay home at night; the same test decides drawing and collision, so a
+  // hidden car is never an invisible wall
+  function carHome(c) {
+    return nightFactor() > 0.5 && (c.idx % 5) < 2;
+  }
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
   // ================================================================ road network
@@ -477,9 +492,11 @@ export function installStreetlife(S) {
     const px = car.pos.x, pz = car.pos.y;
     const n = { tea: 0, water: 0, kiosk: 0, chair: 0, food: 0 };
     const nf = { tea: 0, water: 0, kiosk: 0, chair: 0, food: 0 };
+    const night = nightFactor();
     for (const sp of propSpots) {
       const d = Math.hypot(sp.x - px, sp.z - pz);
       if (d > PROP_FAR) continue;
+      if (night > 0.5 && sp.kind === 'water') continue;      // the cart is home for the night
       const far = d > PROP_LOD_M;
       const m = far ? propMeshFar[sp.kind] : propMesh[sp.kind];
       if (!m) continue;
@@ -493,6 +510,30 @@ export function installStreetlife(S) {
       _tm.compose(_tp, _tq, _tsc);
       m.setMatrixAt(i, _tm);
       if (force) m.setColorAt(i, _col.set(PROPS.find((k) => k.id === sp.kind).cols[i % 3]));
+    }
+    // evening: the stools around the tea come out and the stall gets busy
+    if (night > 0.5) {
+      const cm = propMesh.chair, cfar = propMeshFar.chair;
+      for (const sp of propSpots) {
+        if (sp.kind !== 'tea') continue;
+        const d = Math.hypot(sp.x - px, sp.z - pz);
+        if (d > 60) continue;
+        const far = d > PROP_LOD_M;
+        const m = far ? cfar : cm;
+        if (!m) continue;
+        const key = far ? nf : n;
+        for (const [ox, oz] of [[0.55, -0.62], [-0.5, 0.68]]) {
+          if (key.chair >= m.instanceMatrix.count) break;
+          _te.set(0, sp.yaw + Math.PI, 0);
+          _tq.setFromEuler(_te);
+          _tp.set(sp.x + ox, PROP_Y, sp.z + oz);
+          _tsc.set(1.1, 1.1, 1.1);
+          _tm.compose(_tp, _tq, _tsc);
+          m.setMatrixAt(key.chair, _tm);
+          if (force) m.setColorAt(key.chair, _col.set(0xd8d2c6));
+          key.chair++;
+        }
+      }
     }
     for (const k of PROPS) {
       for (const [m, c] of [[propMesh[k.id], n[k.id]], [propMeshFar[k.id], nf[k.id]]]) {
@@ -1003,7 +1044,7 @@ export function installStreetlife(S) {
       let n = 0;
       for (let i = 0; i < arr.length; i++) {
         const c = arr[i];
-        if (!c.vis) continue;
+        if (!c.vis || carHome(c)) continue;
         _te.set(0, c.yaw, 0);
         _tq.setFromEuler(_te);
         _tp.set(c.px, 0, c.pz);
@@ -1063,7 +1104,7 @@ export function installStreetlife(S) {
   function fillObstacles(px, pz) {
     obstacles.length = 0;
     for (const c of cars) {
-      if (c.e < 0) continue;
+      if (c.e < 0 || carHome(c)) continue;
       const dx = c.px - px, dz = c.pz - pz;
       if (dx > OBST_RANGE || dx < -OBST_RANGE || dz > OBST_RANGE || dz < -OBST_RANGE) continue;
       const span = Math.max(0, c.half - OBST_R);
@@ -1178,10 +1219,15 @@ export function installStreetlife(S) {
     const px = car.pos.x, pz = car.pos.y;
     const pfx = Math.sin(car.heading), pfz = Math.cos(car.heading);
     const pSpeed = Math.abs(car.v);
+    const night = nightFactor();
+    let pi = -1;
     for (const pd of peds) {
+      pi++;
       if (pd.lane < 0) { pd.vis = false; continue; }
       const E = NET.edges[pd.lane];
       if (!E) { pd.lane = -1; continue; }
+      // after dark the side streets empty: nobody sits out on a 7 m lane
+      if (night > 0.5 && (E.w < 9 || pi % 3 === 0)) { pd.vis = false; continue; }
       pd.s += pd.speed * pd.dir * dt;
       if (pd.s > E.len) pd.s = 0;
       else if (pd.s < 0) pd.s = E.len;
@@ -1574,6 +1620,16 @@ export function installStreetlife(S) {
     setJob: (j) => { jobOverride = j ? { active: true, x: j.x, z: j.z, timed: !!j.timed, timeLeft: j.timeLeft || 0, timeLimit: j.timeLimit || 0 } : null; },
     job: () => (job ? { active: job.active, x: Math.round(job.x), z: Math.round(job.z), timed: job.timed } : null),
     parked: () => cars.filter((c) => c.dbl > clock).length,
+    // where the tea stalls are, so a light can be put on one without matching colours:
+    // x, z of the stall centre, the height of the awning top, and the footprint radius
+    stalls: () => {
+      const k = PROPS.find((p) => p.id === 'tea');
+      const meas = propHalf.tea || { across: 0.89 };
+      return propSpots.filter((s) => s.kind === 'tea').map((s) => ({
+        x: +s.x.toFixed(2), z: +s.z.toFixed(2), yaw: +s.yaw.toFixed(3),
+        top: +(PROP_Y + 2.65 * (k.scale || 1)).toFixed(2), r: +(meas.across * (k.scale || 1)).toFixed(2),
+      }));
+    },
     // the widest free lateral gap across the road at a point, and where it is: "is this
     // passable" as a number. The player needs 2.9 m.
     gapAt: (x, z) => {

@@ -1,15 +1,15 @@
 import * as THREE from '../vendor/three.module.js';
-import { installHud } from './hud.js?v=5f2d732486';
-import { installStreetlife } from './streetlife.js?v=5f2d732486';
-import { S } from './state.js?v=5f2d732486';
-import * as AUDIO from './audio.js?v=5f2d732486';
-import * as MISSIONS from './missions.js?v=5f2d732486';
-import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=5f2d732486';
-import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=5f2d732486';
-import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=5f2d732486';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=5f2d732486';
-import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=5f2d732486';
-import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=5f2d732486';
+import { installHud } from './hud.js?v=691db0dffe';
+import { installStreetlife } from './streetlife.js?v=691db0dffe';
+import { S } from './state.js?v=691db0dffe';
+import * as AUDIO from './audio.js?v=691db0dffe';
+import * as MISSIONS from './missions.js?v=691db0dffe';
+import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=691db0dffe';
+import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=691db0dffe';
+import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=691db0dffe';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=691db0dffe';
+import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=691db0dffe';
+import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=691db0dffe';
 
 
 const $ = (s) => document.querySelector(s);
@@ -389,19 +389,18 @@ const stallLight = new THREE.PointLight(0xffa652, 0, 16, 2);
 scene.add(stallLight);
 let NIGHT_F = 0;
 const TEA_COLS = new Set([0x9a5a3a, 0x8a6a45, 0xa8683f]);
-let teaStalls = [], teaScanAt = 0;
-const teaM4 = new THREE.Matrix4(), teaV3 = new THREE.Vector3(), teaC = new THREE.Color();
-function scanTeaStalls(nowMs) {
-  if (nowMs - teaScanAt < 2000) return;
-  teaScanAt = nowMs;
-  teaStalls = [];
-  scene.traverse((o) => {
-    if (!o.isInstancedMesh || !o.instanceColor || o.count > 40) return;
-    for (let i = 0; i < o.count; i++) {
-      o.getColorAt(i, teaC);
-      if (TEA_COLS.has(teaC.getHex())) { teaStalls.push(o); return; }
-    }
-  });
+// Street life owns the stalls and now exports them by name, so the lamp asks for the
+// nearest one instead of guessing at awning colours. No export means no lamp: a light in
+// the wrong place is worse than no light.
+function nearestStall() {
+  const list = window.__street && typeof window.__street.stalls === 'function' ? window.__street.stalls() : null;
+  if (!list || !list.length) return null;
+  let best = null, bd = 1e9;
+  for (const st of list) {
+    const dx = st.x - car.pos.x, dz = st.z - car.pos.y, d = dx * dx + dz * dz;
+    if (d < bd) { bd = d; best = st; }
+  }
+  return (best && bd < 90 * 90) ? best : null;
 }
 
 // Three bands, not one lerp: a pale dust glow sitting on the skyline, a haze band
@@ -824,7 +823,7 @@ async function boot() {
   go.setAttribute('aria-label', 'ابدأ السواقة');
   // The engine has always been synthesised and never started: nothing in the game called
   // AUDIO.init(), so the player heard silence. A browser needs a gesture, and this is it.
-  go.onclick = () => { AUDIO.init(); $('#start').style.display = 'none'; running = true; LIFE = installStreetlife({ scene, car, camera, tiles, DRIVABLE, WIDTHS }); LIFE.initTraffic(); LIFE.initPeds(); LIFE.initDust(); };
+  go.onclick = () => { AUDIO.init(); $('#start').style.display = 'none'; running = true; LIFE = installStreetlife({ scene, car, camera, tiles, DRIVABLE, WIDTHS, todHours: () => todHours }); LIFE.initTraffic(); LIFE.initPeds(); LIFE.initDust(); };
 
   updateStreaming(car.pos.x, car.pos.y);
   window.__g = {
@@ -949,22 +948,13 @@ function frame(now) {
     if (f < 28) { lowFpsRuns++; if (lowFpsRuns >= 3 && quality < 2) { degradeQuality(); lowFpsRuns = 0; } }
     else lowFpsRuns = 0;
   }
-  // warm lamp on the nearest tea stall, after dark. The stalls belong to street life and
-  // are not named, so they are found by the colour of their awning - the one palette in
-  // that file that is unmistakable - and the search is cached for two seconds.
+  // warm lamp on the nearest tea stall, after dark
   if (NIGHT_F > 0.03) {
-    scanTeaStalls(now);
-    let bx = 0, bz = 0, bd = 1e9;
-    for (const mesh of teaStalls) {
-      for (let i = 0; i < mesh.count; i++) {
-        mesh.getMatrixAt(i, teaM4);
-        teaV3.setFromMatrixPosition(teaM4);
-        const dx = teaV3.x - car.pos.x, dz = teaV3.z - car.pos.y, d = dx * dx + dz * dz;
-        if (d < bd) { bd = d; bx = teaV3.x; bz = teaV3.z; }
-      }
-    }
-    if (bd < 90 * 90) { stallLight.position.set(bx, 2.35, bz); stallLight.intensity = NIGHT_F * 14; }
-    else stallLight.intensity = 0;
+    const st = nearestStall();
+    if (st) {
+      stallLight.position.set(st.x, Math.max(1.6, st.top - 0.25), st.z);
+      stallLight.intensity = NIGHT_F * 14;
+    } else stallLight.intensity = 0;
   } else stallLight.intensity = 0;
   sun.target.position.set(car.pos.x, 0, car.pos.y);
   sun.position.copy(SUN_DIR).multiplyScalar(120).add(sun.target.position);
