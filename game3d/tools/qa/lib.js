@@ -44,9 +44,22 @@ async function ready(page, ms = 90000) {
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// The canvas only follows the viewport once the game's resize handler runs, and it
+// scales by its own pixel ratio (1.5), so compare orientation, not pixels. A measurement
+// taken before the resize lands reads the previous orientation's frustum: that is how the
+// menu gate moved between 40 and 20 calls with the same tiles.
+async function canvasOrientation(page, landscape, tries = 100) {
+  for (let i = 0; i < tries; i++) {
+    const c = await page.evaluate(() => [__g.renderer.domElement.width, __g.renderer.domElement.height]);
+    if ((c[0] > c[1]) === landscape && c[0] > 1) return c;
+    await wait(100);
+  }
+  return await page.evaluate(() => [__g.renderer.domElement.width, __g.renderer.domElement.height]);
+}
+
 function table(rows) {
   const pad = (s, n) => String(s).padEnd(n);
   for (const [k, v] of rows) console.log('  ' + pad(k, 34) + v);
 }
 
-module.exports = { open, ready, wait, table, URL, CHROME, SEED };
+module.exports = { open, ready, wait, table, canvasOrientation, URL, CHROME, SEED };

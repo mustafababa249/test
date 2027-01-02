@@ -1,5 +1,5 @@
 // Draw calls, triangles and memory at the spawn point, in both orientations.
-const { open, ready, wait, table, SEED } = require('./lib');
+const { open, ready, wait, table, canvasOrientation, SEED } = require('./lib');
 
 
 async function stableWorld(page) {
@@ -48,6 +48,7 @@ async function stableWorld(page) {
   }));
   // portrait menu measurement, also without street life
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await canvasOrientation(page, false);
   await stableWorld(page);
   const portMenu = await page.evaluate(() => ({
     calls: __g.renderer.info.render.calls,
@@ -55,6 +56,7 @@ async function stableWorld(page) {
     canvas: [__g.renderer.domElement.width, __g.renderer.domElement.height],
   }));
   await page.setViewport({ width: 844, height: 390, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await canvasOrientation(page, true);
   await stableWorld(page);
   await page.evaluate(() => document.querySelector('#go').click());
   await wait(6000);                       // let the distance LOD settle
