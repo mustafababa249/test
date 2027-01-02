@@ -54,6 +54,37 @@ export function installStreetlife(S) {
     return out;
   }
 
+  // A point near the player has to come from a *segment* near the player. Picking a
+  // random edge and a random distance along it lands 200 m away on any of the 4 km
+  // ways in this data, which is what kept every car re-seating every frame.
+  function segsNear(x, z, rad) {
+    const seen = new Set(), out = [];
+    const items = gridQuery(NET.segGrid, x, z, CELL, rad);
+    for (let i = 0; i < items.length; i++) {
+      const k = items[i].e + ':' + items[i].i;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(items[i]);
+    }
+    return out;
+  }
+
+  // Sample *near the player* on a segment: take the point of the segment closest to him
+  // and wander up to `rad` metres either way. A uniform sample along a 1 km segment
+  // almost never lands in the ring, which is what the fallback was hiding.
+  function spotOn(seg, px, pz, rad) {
+    const E = NET.edges[seg.e];
+    const a = E.p[seg.i], b = E.p[seg.i + 1];
+    const dx = b[0] - a[0], dz = b[1] - a[1];
+    const L2 = dx * dx + dz * dz;
+    const segLen = Math.sqrt(L2) || 1;
+    let t = L2 > 1e-9 ? ((px - a[0]) * dx + (pz - a[1]) * dz) / L2 : 0;
+    const tRad = Math.min(0.5, rad / segLen);
+    t = clamp(t + (Math.random() * 2 - 1) * tRad, 0, 1);
+    const s = E.cum[seg.i] + t * (E.cum[seg.i + 1] - E.cum[seg.i]);
+    return { E, idx: seg.e, s, q: edgePoint(E, s) };
+  }
+
   function edgePoint(E, s) {
     const p = E.p, cum = E.cum;
     const n = p.length - 1;
@@ -220,16 +251,16 @@ export function installStreetlife(S) {
   // ================================================================ traffic pool
   const cars = [];
   const KINDS = [
-    { id: 'sedan', n: 15, half: 2.05, accel: 2.6, brake: 7.0, vmax: 1.0 },
-    { id: 'minibus', n: 7, half: 3.20, accel: 1.9, brake: 6.0, vmax: 0.92 },
-    { id: 'pickup', n: 6, half: 2.20, accel: 2.4, brake: 6.8, vmax: 1.02 },
+    { id: 'sedan', n: 18, half: 2.05, accel: 2.6, brake: 7.0, vmax: 1.0 },
+    { id: 'minibus', n: 8, half: 3.20, accel: 1.9, brake: 6.0, vmax: 0.92 },
+    { id: 'pickup', n: 8, half: 2.20, accel: 2.4, brake: 6.8, vmax: 1.02 },
   ];
   const KIND_BY_ID = {};
   for (const k of KINDS) KIND_BY_ID[k.id] = k;
   const TRAFFIC_N = KINDS.reduce((a, k) => a + k.n, 0);
 
   const VISIBLE_M = 165;      // beyond this a car is not drawn at all
-  const RESEAT_M = 235;       // beyond this it is put back into the street around the player
+  const RESEAT_M = 200;       // beyond this it is put back into the street around the player
 
   const _tm = new THREE.Matrix4(), _tq = new THREE.Quaternion(), _te = new THREE.Euler();
   const _tp = new THREE.Vector3(), _tsc = new THREE.Vector3(1, 1, 1);
@@ -347,37 +378,40 @@ export function installStreetlife(S) {
     if (!E.length) { c.e = -1; return; }
     const px = car.pos.x, pz = car.pos.y;
     const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
-    let best = null, bestS = 0, bestScore = -1e9;
-    // looser and looser: a free spot 40-165 m out first, then anywhere clear-ish
-    for (const [dmin, dmax, clear] of [[40, 165, 30], [25, 200, 16], [0, 240, 7]]) {
-      for (let tries = 0; tries < 40 && !best; tries++) {
-        const cand = E[(Math.random() * E.length) | 0];
-        for (let k = 0; k < 4; k++) {
-          const s = rand(0, cand.len);
-          const q = edgePoint(cand, s);
-          const dd = Math.hypot(q.x - px, q.z - pz);
-          if (dd < dmin || dd > dmax) continue;
-          if (crowded(q.x, q.z, clear)) continue;
-          const ahead = ((q.x - px) * fx + (q.z - pz) * fz) / (dd || 1);
-          const score = ahead * (aheadOnly ? 2.2 : 0.6) - Math.abs(dd - 95) / 90;
-          if (score > bestScore) { bestScore = score; best = cand; bestS = s; }
-          break;
-        }
-      }
+    const segs = segsNear(px, pz, 170);
+    if (!segs.length) { c.e = -1; return; }
+    // Score a fixed number of candidate spots around the player and take the best. A
+    // ring plus a rejection loop failed here: the samples cluster on the roads the
+    // player is already on, the ring never satisfied its clearance, and every car fell
+    // through to a far random spot and was re-seated again the next frame.
+    let best = null, bestS = 0, bestE = -1, bestScore = -1e9, bestD = 0;
+    const want = aheadOnly ? 2.2 : 0.6;
+    for (let k = 0; k < 60; k++) {
+      const { E: cand, idx: ci, s: cs, q } = spotOn(segs[(Math.random() * segs.length) | 0], px, pz, 150);
+      const dd = Math.hypot(q.x - px, q.z - pz);
+      if (dd > 158 || dd < 18) continue;
+      const ahead = ((q.x - px) * fx + (q.z - pz) * fz) / (dd || 1);
+      const clear = clearance(q.x, q.z, 40);            // distance to the nearest other car
+      if (clear < 6) continue;                          // never on top of traffic
+      const score = ahead * want - Math.abs(dd - 95) / 90 + Math.min(clear, 30) / 18;
+      if (score > bestScore) { bestScore = score; best = cand; bestS = cs; bestE = ci; bestD = dd; }
     }
     if (!best) {
-      // nothing clear in the ring: take any free spot rather than stack a car on another
+      // the street around the player is full: take the clearest spot there is
       seatFallbacks++;
-      for (let k = 0; k < 30 && !best; k++) {
-        const cand = E[(Math.random() * E.length) | 0];
-        const s2 = rand(0, cand.len);
-        const q = edgePoint(cand, s2);
-        if (crowded(q.x, q.z, 12)) continue;
-        best = cand; bestS = s2;
+      for (let k = 0; k < 40; k++) {
+        const { E: cand, idx: ci, s: cs, q } = spotOn(segs[(Math.random() * segs.length) | 0], px, pz, 150);
+        const dd = Math.hypot(q.x - px, q.z - pz);
+        if (dd > 165) continue;
+        const clear = clearance(q.x, q.z, 40);
+        if (clear < 4) continue;
+        best = cand; bestS = cs; bestE = ci; bestD = dd;
+        if (clear > 10) break;
       }
     }
     if (!best) { c.e = -1; return; }
-    c.e = E.indexOf(best);
+    if (bestE < 0 || E[bestE] !== best) indexMiss++;
+    c.e = bestE >= 0 ? bestE : E.indexOf(best);
     c.s = bestS;
     c.dir = Math.random() < 0.5 ? 1 : -1;
     c.v = (CLASS_V[best.c] || 7) * rand(0.5, 0.9);
@@ -390,6 +424,18 @@ export function installStreetlife(S) {
     c.uturnT = 0; c.stuckT = 0; c.waitJoin = 0;
     updateCarPos(c);
     c.yaw = Math.atan2(c.fx, c.fz);
+    seats++;
+    if (Math.hypot(c.px - px, c.pz - pz) > 200) farSeats++;
+  }
+
+  function clearance(x, z, rad) {
+    let best = rad;
+    for (const o of cars) {
+      if (o.e < 0) continue;
+      const d = Math.hypot(o.px - x, o.pz - z);
+      if (d < best) best = d;
+    }
+    return best;
   }
 
   function crowded(x, z, rad) {
@@ -569,7 +615,7 @@ export function installStreetlife(S) {
           const stopLine = J.r + 1.8;
           if (ja.d > stopLine) vT = Math.min(vT, Math.sqrt(Math.max(0, 2 * 4.2 * (ja.d - stopLine))));
           else vT = Math.min(vT, 1.0);
-          if (c.yieldT > 8) vT = Math.min(vT, 3.0);                 // never deadlock
+          if (c.yieldT > 8) vT = Math.min(vT, 3.0);                 // never deadlock, inside the box or out
         } else {
           c.yieldT = 0;
           vT = Math.min(vT, Math.max(3.4, c.base * 0.8));           // slow into the box
@@ -605,7 +651,7 @@ export function installStreetlife(S) {
       updateCarPos(c);
       const d2 = Math.hypot(c.px - px, c.pz - pz);
       c.vis = d2 < VISIBLE_M;
-      if (d2 > RESEAT_M && !noReseat) seat(c, true);
+      if (d2 > RESEAT_M && !noReseat) { seat(c, true); reseats++; }
     }
     fillObstacles(px, pz);
     drawTraffic();
@@ -779,20 +825,19 @@ export function installStreetlife(S) {
     const E = NET.edges;
     if (!E.length) return;
     const px = car.pos.x, pz = car.pos.y;
+    const segs = segsNear(px, pz, 150);
     for (const pd of peds) {
-      let best = null, bd = 1e9;
-      for (let t = 0; t < 22; t++) {
-        const cand = E[(Math.random() * E.length) | 0];
-        if (WIDTHS[cand.c] === undefined) continue;
-        const mid = edgePoint(cand, cand.len * 0.5);
-        const d = Math.hypot(mid.x - px, mid.z - pz);
+      let best = null, bestS = 0, bd = 1e9;
+      for (let t = 0; t < 40 && segs.length; t++) {
+        const { E: cand, s: cs, q } = spotOn(segs[(Math.random() * segs.length) | 0], px, pz, 140);
+        const d = Math.hypot(q.x - px, q.z - pz);
         if (d < 25 || d > 140) continue;
-        if (d < bd) { bd = d; best = cand; }
+        if (d < bd) { bd = d; best = cand; bestS = cs; }
       }
-      if (!best) best = E[(Math.random() * E.length) | 0];
+      if (!best) continue;
       pd.lane = NET.edges.indexOf(best);
       pd.total = best.len;
-      pd.s = rand(0, best.len);
+      pd.s = bestS;
       pd.dir = Math.random() < 0.5 ? 1 : -1;
       pd.off0 = (best.w / 2) + rand(0.85, 1.25);
       pd.off = pd.off0;
@@ -855,20 +900,20 @@ export function installStreetlife(S) {
     if (need) {
       const E = NET.edges;
       if (E.length) {
+        const segs2 = segsNear(px, pz, 140);
         for (const pd of peds) {
           if (pd.lane >= 0) continue;
-          let best = null, bd = 1e9;
-          for (let t = 0; t < 20; t++) {
-            const cand = E[(Math.random() * E.length) | 0];
-            const mid = edgePoint(cand, cand.len * 0.5);
-            const d = Math.hypot(mid.x - px, mid.z - pz);
+          let best = null, bestS = 0, bd = 1e9;
+          for (let t = 0; t < 40 && segs2.length; t++) {
+            const { E: cand, s: cs, q } = spotOn(segs2[(Math.random() * segs2.length) | 0], px, pz, 130);
+            const d = Math.hypot(q.x - px, q.z - pz);
             if (d < 30 || d > 130) continue;
-            if (d < bd) { bd = d; best = cand; }
+            if (d < bd) { bd = d; best = cand; bestS = cs; }
           }
           if (!best) break;
           pd.lane = E.indexOf(best);
           pd.total = best.len;
-          pd.s = rand(0, best.len);
+          pd.s = bestS;
           pd.dir = Math.random() < 0.5 ? 1 : -1;
           pd.off0 = (best.w / 2) + rand(0.85, 1.25);
           pd.off = pd.off0;
@@ -978,7 +1023,7 @@ export function installStreetlife(S) {
   // Read-only-ish hooks for tools/qa: step the street by hand at a fixed dt, read what
   // every car and walker is doing, and count the failures that matter (bodies passing
   // through each other, junction conflicts, horns).
-  let horns = 0, swerves = 0, noReseat = false, seatFallbacks = 0;
+  let horns = 0, swerves = 0, noReseat = false, seatFallbacks = 0, reseats = 0, seats = 0, farSeats = 0, indexMiss = 0;
   window.__street = {
     info: () => ({
       cars: cars.length, peds: peds.length, edges: NET.edges.length, junctions: NET.juncs.length,
@@ -1001,6 +1046,59 @@ export function installStreetlife(S) {
     step: (dt, n) => { for (let i = 0; i < (n || 1); i++) { stepTraffic(dt); stepPeds(dt, clock); drawTraffic(); } },
     draw: () => drawTraffic(),
     reseat: () => { seatAll(false); },
+    // harness: move the player along the road under him, so a density test drives the
+    // street instead of cutting through blocks in a straight line
+    advance: (dist) => {
+      const segs = segsNear(car.pos.x, car.pos.y, 60);
+      if (!segs.length) return false;
+      let bd = 1e9, bp = null;
+      for (const sg of segs) {
+        const E = NET.edges[sg.e];
+        const q = segProj(E.p[sg.i][0], E.p[sg.i][1], E.p[sg.i + 1][0], E.p[sg.i + 1][1], car.pos.x, car.pos.y);
+        if (q.d < bd) { bd = q.d; bp = { E, sg, q }; }
+      }
+      if (!bp) return false;
+      const a = bp.E.p[bp.sg.i], b = bp.E.p[bp.sg.i + 1];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
+      car.pos.set(bp.q.px + dx * dist, bp.q.pz + dz * dist);
+      car.heading = Math.atan2(dx, dz);
+      return true;
+    },
+    edges: () => NET.edges.length,
+    step: (dt, n) => { for (let i = 0; i < (n || 1); i++) { stepTraffic(dt); stepPeds(dt, clock); drawTraffic(); } },
+    draw: () => drawTraffic(),
+    reseat: () => { seatAll(false); },
+    // harness: move the player along the road under him, so a density test drives the
+    // street instead of cutting through blocks in a straight line
+    advance: (dist) => {
+      const segs = segsNear(car.pos.x, car.pos.y, 60);
+      if (!segs.length) return false;
+      let bd = 1e9, bp = null;
+      for (const sg of segs) {
+        const E = NET.edges[sg.e];
+        const q = segProj(E.p[sg.i][0], E.p[sg.i][1], E.p[sg.i + 1][0], E.p[sg.i + 1][1], car.pos.x, car.pos.y);
+        if (q.d < bd) { bd = q.d; bp = { E, sg, q }; }
+      }
+      if (!bp) return false;
+      const a = bp.E.p[bp.sg.i], b = bp.E.p[bp.sg.i + 1];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
+      car.pos.set(bp.q.px + dx * dist, bp.q.pz + dz * dist);
+      car.heading = Math.atan2(dx, dz);
+      return true;
+    },
+    debugSeat: () => {
+      const px = car.pos.x, pz = car.pos.y;
+      const segs = segsNear(px, pz, 170);
+      const ds = [], crowd = [];
+      for (let i = 0; i < 25 && segs.length; i++) {
+        const { q } = spotOn(segs[(Math.random() * segs.length) | 0], px, pz, 150);
+        ds.push(Math.round(Math.hypot(q.x - px, q.z - pz)));
+        crowd.push(crowded(q.x, q.z, 20));
+      }
+      return { segs: segs.length, edges: NET.edges.length, sampleDist: ds, crowdedAt20: crowd.filter(Boolean).length, cars: cars.length };
+    },
     // put one car of a kind at a fixed spot in front of the player and draw it, for a
     // screenshot: the sim is frozen while this runs, so nothing moves it afterwards
     park: (kind, dist, lateral) => {
@@ -1030,8 +1128,9 @@ export function installStreetlife(S) {
     },
     obstacles: () => obstacles.map((o) => ({ x: +o.x.toFixed(2), z: +o.z.toFixed(2), r: o.r })),
     free: () => { for (const c of cars) c.pinned = false; },
-    counters: () => ({ horns, swerves }),
-    resetCounters: () => { horns = 0; swerves = 0; },
+    counters: () => ({ horns, swerves, reseats, seats, farSeats, indexMiss }),
+    yieldWait: () => cars.map((c) => +c.yieldT.toFixed(1)),
+    resetCounters: () => { horns = 0; swerves = 0; reseats = 0; seats = 0; farSeats = 0; },
   };
 
   return { initTraffic, initPeds, initDust, stepTraffic, stepPeds, stepDust };
