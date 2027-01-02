@@ -213,7 +213,7 @@ car's feel: they are reads plus the two calls the game already made.
 | `setVehicle(kind)` | switches the model and resets speed | `kind` is a key of `VEHICLES` |
 | `VEHICLES[kind].name` | the Arabic name shown in the menu and HUD | read-only data |
 | `collide(x, z, r)`, `inWater(x, z)` | world queries against tiles | same functions `isBlocked` uses |
-| `obstacles` | the live array street life fills with traffic circles `{x, z, r}` | replace its contents each frame; do not keep a reference across frames |
+| `obstacles` | the live array street life fills with traffic circles `{x, z, r}` | replace its contents each frame; do not keep a reference across frames. Also handed to missions as `obstacles`, so it can see traffic before the hit |
 | `collideDynamic(x, z, r)` | `true` if a building **or a registered traffic car** is in that circle | this is what `stepCar` uses, so the player can hit traffic |
 | `VEHICLES` | the per-vehicle specs (`accel`, `max`, `wheelbase`, `name`, ...) | passed to missions as `vehicles`; the same object the physics reads, never a copy |
 

@@ -618,6 +618,7 @@ export function start(id) {
   if (!def) return { ok: false, reason: 'unknown' };
   if (!unlocked(def)) return { ok: false, reason: 'locked', need: def.need };
 
+  if (M.st === 'active' && M.run) quitRun();   // starting another fare abandons this one
   startGameIfMenuOpen();
   buildGraph(M.deps.tiles);
 
@@ -712,9 +713,27 @@ function retry() {
   return { ok: false };
 }
 
+// Walking away from a fare pays nothing: otherwise a player could take the pickup fee
+// and start another mission without ever driving to the door. A fare that fails on its
+// own (time runs out, three strikes, the old man gets out) still keeps what it earned.
+function quitRun() {
+  const run0 = M.run;
+  if (!run0 || run0.finished) return;
+  const refund = Math.round(run0.earned);
+  if (refund > 0) {
+    save.money = Math.max(0, save.money - refund);
+    save.earned = Math.max(0, save.earned - refund);
+    persist();
+  }
+  run0.earned = 0;
+  run0.finished = true;
+  M.st = 'idle';
+  hideMarkers();
+}
+
 function abort() {
   if (M.st !== 'active') return;
-  finish(false, 'quit');
+  quitRun();
 }
 
 function finish(ok, reason) {
@@ -758,18 +777,22 @@ function finish(ok, reason) {
   paintStrip(true);
 }
 
-function onStrike(drop) {
+function onStrike(drop, wall) {
   const run0 = M.run;
   if (!run0) return;
   if (run0.sinceStrike < 0.7) return;      // one crash cannot bill twice
   run0.sinceStrike = 0;
   run0.strikes++;
+  run0.lastHit = wall ? 'wall' : 'traffic';
   if (run0.type === 'shaib') { finish(false, 'crash'); return; }   // one knock and he gets out
   if (run0.type === 'cleanrun') {
     run0.timeLeft = Math.max(0, run0.timeLeft - run0.def.strikeSec);
     if (run0.strikes >= run0.def.maxStrikes) { finish(false, 'strikes'); return; }
   }
-  flashStrip('خبطة!');
+  // a passenger in the car reacts to what was hit: the street is full of traffic now,
+  // and hitting a car is a different thing from scraping a wall
+  if (run0.pax) flashStrip(run0.pax.name + ': ' + (run0.lastHit === 'wall' ? 'خبّطت في الحيطة!' : 'خبّطت العربية دي!'));
+  else flashStrip('خبطة!');
 }
 
 function scared(why) {
@@ -803,7 +826,11 @@ function tick(dt) {
       run0.prevV = v; run0.sinceStrike = 99;
     } else if (run0.moving) {
       const drop = run0.prevV - v;
-      if (drop > 1.5 && v < run0.prevV * 0.75) onStrike(drop);
+      if (drop > 1.5 && v < run0.prevV * 0.75) {
+        let wall = true;
+        try { wall = M.deps.collide(px, pz, 1.45); } catch (e) { wall = true; }
+        onStrike(drop, wall);
+      }
     }
     run0.lastX = px; run0.lastZ = pz;
 
