@@ -1,12 +1,16 @@
 import * as THREE from '../vendor/three.module.js';
-import { S } from './state.js?v=eb8c59b8f8';
-import { carBodyMat } from './vehicle.js?v=eb8c59b8f8';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE } from './geometry.js?v=eb8c59b8f8';
-import { ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=eb8c59b8f8';
+import { S } from './state.js?v=80eb9c61a1';
+import { carBodyMat } from './vehicle.js?v=80eb9c61a1';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE } from './geometry.js?v=80eb9c61a1';
+import { ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=80eb9c61a1';
 
 // ---------------------------------------------------------------- world
 // The city: W.tiles, props and the small builders they share. main.js binds the tile
 // map and tile size once, then calls in.
+// Street stalls, in world coordinates, so the night lighting can put a warm lamp on the
+// one nearest the car. Keyed by tile so a rebuilt tile replaces its own entries.
+export const STALLS = new Map();
+
 const tankMat = new THREE.MeshLambertMaterial({ color: 0x35342f });
 const dishMat = new THREE.MeshLambertMaterial({ color: 0xb9b4a8, side: THREE.DoubleSide });
 
@@ -568,6 +572,7 @@ export function buildTile(tx, tz, data) {
     const counterMat = new THREE.MeshLambertMaterial({ color: 0xd8cfc0 });
     const cI = new THREE.InstancedMesh(counterGeo, counterMat, stallSpots.length);
     const q = new THREE.Quaternion(), e2 = new THREE.Euler(), v2 = new THREE.Vector3(), s2 = new THREE.Vector3(1, 1, 1);
+    STALLS.set(tx + '_' + tz, stallSpots.map((sp3) => [sp3[0], sp3[1]]));
     stallSpots.forEach((sp2, i) => {
       e2.set(0, sp2[2], 0); q.setFromEuler(e2);
       v2.set(sp2[0], 1.05, sp2[1]); bI.setMatrixAt(i, new THREE.Matrix4().compose(v2, q, s2));

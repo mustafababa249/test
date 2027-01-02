@@ -1,15 +1,15 @@
 import * as THREE from '../vendor/three.module.js';
-import { installHud } from './hud.js?v=eb8c59b8f8';
-import { installStreetlife } from './streetlife.js?v=eb8c59b8f8';
-import { S } from './state.js?v=eb8c59b8f8';
-import * as AUDIO from './audio.js?v=eb8c59b8f8';
-import * as MISSIONS from './missions.js?v=eb8c59b8f8';
-import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=eb8c59b8f8';
-import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=eb8c59b8f8';
-import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=eb8c59b8f8';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=eb8c59b8f8';
-import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=eb8c59b8f8';
-import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=eb8c59b8f8';
+import { installHud } from './hud.js?v=80eb9c61a1';
+import { installStreetlife } from './streetlife.js?v=80eb9c61a1';
+import { S } from './state.js?v=80eb9c61a1';
+import * as AUDIO from './audio.js?v=80eb9c61a1';
+import * as MISSIONS from './missions.js?v=80eb9c61a1';
+import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=80eb9c61a1';
+import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=80eb9c61a1';
+import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=80eb9c61a1';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=80eb9c61a1';
+import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=80eb9c61a1';
+import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=80eb9c61a1';
 
 
 const $ = (s) => document.querySelector(s);
@@ -383,6 +383,26 @@ for (const [id, key] of [['#gas', 'gas'], ['#brake', 'brake'], ['#hand', 'hand']
 // ---------------------------------------------------------------- time of day
 const headLight = new THREE.PointLight(0xfff0c8, 0, 55, 2);
 scene.add(headLight);
+// The tea stall's charcoal stove is the warm pool of light on a Khartoum street at night.
+// One point light, moved to whichever stall is nearest the car.
+const stallLight = new THREE.PointLight(0xffa652, 0, 16, 2);
+scene.add(stallLight);
+let NIGHT_F = 0;
+const TEA_COLS = new Set([0x9a5a3a, 0x8a6a45, 0xa8683f]);
+let teaStalls = [], teaScanAt = 0;
+const teaM4 = new THREE.Matrix4(), teaV3 = new THREE.Vector3(), teaC = new THREE.Color();
+function scanTeaStalls(nowMs) {
+  if (nowMs - teaScanAt < 2000) return;
+  teaScanAt = nowMs;
+  teaStalls = [];
+  scene.traverse((o) => {
+    if (!o.isInstancedMesh || !o.instanceColor || o.count > 40) return;
+    for (let i = 0; i < o.count; i++) {
+      o.getColorAt(i, teaC);
+      if (TEA_COLS.has(teaC.getHex())) { teaStalls.push(o); return; }
+    }
+  });
+}
 
 // Three bands, not one lerp: a pale dust glow sitting on the skyline, a haze band
 // above it, then the sky proper. The glow is what makes a flat dome read as depth.
@@ -437,6 +457,7 @@ function applyTime(h) {
     SUN_DIR = sunDirFrom(TODS.night.elev, TODS.night.az);   // moonlight
   }
   const nightF = 1 - Math.min(1, Math.max(0, sunUp / 0.22));
+  NIGHT_F = nightF;
 
   const sc2 = sun.shadow.camera;
   const oX = Math.min(ortho, 58), oY = Math.min(orthoY, 58);
@@ -444,9 +465,10 @@ function applyTime(h) {
   sc2.updateProjectionMatrix();
 
   roadMat.color.setScalar(1 + nightF * 0.6);
+  aoMat.color.setScalar(0.155 - nightF * 0.105);   // contact shading is unlit: darken it after dark
   headLight.intensity = nightF * 2.2;
   // night: shop signs light up and the windows glow, nothing else changes
-  signMat.emissiveIntensity = nightF * 0.95;
+  signMat.emissiveIntensity = nightF * 0.42;
   bldMat.emissiveIntensity = nightF * 0.06;
   const el = $('#tod');
   if (el) el.textContent = TOD_LABEL[k0 === k1 ? k0 : (t < 0.5 ? k0 : k1)];
@@ -925,6 +947,23 @@ function frame(now) {
     if (f < 28) { lowFpsRuns++; if (lowFpsRuns >= 3 && quality < 2) { degradeQuality(); lowFpsRuns = 0; } }
     else lowFpsRuns = 0;
   }
+  // warm lamp on the nearest tea stall, after dark. The stalls belong to street life and
+  // are not named, so they are found by the colour of their awning - the one palette in
+  // that file that is unmistakable - and the search is cached for two seconds.
+  if (NIGHT_F > 0.03) {
+    scanTeaStalls(now);
+    let bx = 0, bz = 0, bd = 1e9;
+    for (const mesh of teaStalls) {
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, teaM4);
+        teaV3.setFromMatrixPosition(teaM4);
+        const dx = teaV3.x - car.pos.x, dz = teaV3.z - car.pos.y, d = dx * dx + dz * dz;
+        if (d < bd) { bd = d; bx = teaV3.x; bz = teaV3.z; }
+      }
+    }
+    if (bd < 90 * 90) { stallLight.position.set(bx, 2.35, bz); stallLight.intensity = NIGHT_F * 14; }
+    else stallLight.intensity = 0;
+  } else stallLight.intensity = 0;
   sun.target.position.set(car.pos.x, 0, car.pos.y);
   sun.position.copy(SUN_DIR).multiplyScalar(120).add(sun.target.position);
   sun.target.updateMatrixWorld();
