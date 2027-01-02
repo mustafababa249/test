@@ -1,4 +1,5 @@
 import * as THREE from '../vendor/three.module.js';
+import { installHud } from './hud.js';
 import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js';
 import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js';
 import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js';
@@ -1691,28 +1692,6 @@ function stepCamera(dt) {
 }
 
 // ---------------------------------------------------------------- hud
-const speedEl = $('#speed b'), stName = $('#stname'), lmEl = $('#lm');
-const turnEl = $('#turn'), turnTxt = $('#turnTxt'), turnArrow = $('#turnArrow');
-const mm = $('#mm').getContext('2d');
-
-function nearestRoadName() {
-  let best = 1e9, name = '';
-  const x = car.pos.x, z = car.pos.y;
-  for (const t of tiles.values()) {
-    for (const r of t.named) {
-      for (let i = 0; i < r.p.length - 1; i++) {
-        const ax = r.p[i][0], az = r.p[i][1], bx = r.p[i + 1][0], bz = r.p[i + 1][1];
-        const dx = bx - ax, dz = bz - az;
-        const L = dx * dx + dz * dz;
-        let tt = L ? ((x - ax) * dx + (z - az) * dz) / L : 0;
-        tt = Math.max(0, Math.min(1, tt));
-        const d = Math.hypot(x - (ax + tt * dx), z - (az + tt * dz));
-        if (d < best) { best = d; name = r.n; }
-      }
-    }
-  }
-  return best < 40 ? name : '';
-}
 
 function nearestPoi() {
   let best = 1e9, name = '';
@@ -1725,48 +1704,6 @@ function nearestPoi() {
 }
 
 // what the road does next, so the player reads the turn before the screen shows it
-function roadAheadHint() {
-  const x = car.pos.x, z = car.pos.y;
-  const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
-  let best = 1e9, bestE = null, bestI = 0, bestT = 0;
-  for (const t of tiles.values()) {
-    for (const e of t.all) {
-      if (!DRIVABLE.has(e.c)) continue;
-      const p = e.p;
-      for (let i = 0; i < p.length - 1; i++) {
-        const ax = p[i][0], az = p[i][1], bx = p[i + 1][0], bz = p[i + 1][1];
-        const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
-        let tt = L2 ? ((x - ax) * dx + (z - az) * dz) / L2 : 0;
-        tt = Math.max(0, Math.min(1, tt));
-        const d = Math.hypot(x - (ax + tt * dx), z - (az + tt * dz));
-        if (d < best) { best = d; bestE = e; bestI = i; bestT = tt; }
-      }
-    }
-  }
-  if (!bestE || best > 30) return null;
-  const p = bestE.p;
-  let i = bestI;
-  let dx = p[i + 1][0] - p[i][0], dz = p[i + 1][1] - p[i][1];
-  let L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
-  let s = 1;
-  if (dx * fx + dz * fz < 0) { s = -1; dx = -dx; dz = -dz; }
-  let dist = s > 0 ? (1 - bestT) * L : bestT * L;
-  let cum = 0, ldx = dx, ldz = dz;
-  for (let guard = 0; guard < 60; guard++) {
-    const ni = i + s;
-    if (ni < 0 || ni >= p.length - 1) break;
-    let ndx = p[ni + 1][0] - p[ni][0], ndz = p[ni + 1][1] - p[ni][1];
-    const nL = Math.hypot(ndx, ndz) || 1; ndx /= nL; ndz /= nL;
-    if (s < 0) { ndx = -ndx; ndz = -ndz; }
-    const cross = ldz * ndx - ldx * ndz;
-    cum += Math.atan2(cross, ldx * ndx + ldz * ndz);
-    if (Math.abs(cum) > 0.42) return { d: Math.round(dist), side: cum < 0 ? 'right' : 'left' };
-    ldx = ndx; ldz = ndz; i = ni; dist += nL;
-    if (dist > 170) break;
-  }
-  return { d: 170, side: 'straight' };
-}
-
 
 // ---------------------------------------------------------------- street life
 // Traffic: one InstancedMesh for the whole street, so the moving cars cost one
@@ -2016,67 +1953,8 @@ function stepDust(dt, tNow) {
   moteMesh.instanceMatrix.needsUpdate = true;
 }
 
-function drawMinimap() {
-  const S = 184, R = 340;
-  mm.clearRect(0, 0, S, S);
-  mm.fillStyle = '#171410';
-  mm.beginPath(); mm.arc(S / 2, S / 2, S / 2, 0, 7); mm.fill();
-  const sc = (S / 2) / R, cx = car.pos.x, cz = car.pos.y;
-  mm.strokeStyle = 'rgba(228,212,176,.45)';
-  mm.lineWidth = 1.3;
-  mm.lineCap = 'round';
-  for (const t of tiles.values()) {
-    for (const entry of t.all) {
-      const p = entry.p;
-      mm.beginPath();
-      for (let i = 0; i < p.length; i++) {
-        const x = (p[i][0] - cx) * sc + S / 2, z = (p[i][1] - cz) * sc + S / 2;
-        if (i === 0) mm.moveTo(x, z); else mm.lineTo(x, z);
-      }
-      mm.stroke();
-    }
-  }
-  mm.fillStyle = 'rgba(224,176,79,.95)';
-  for (const l of LANDMARKS) {
-    const x = ((l.lon - LON0) * MX - cx) * sc + S / 2, z = (-(l.lat - LAT0) * MZ - cz) * sc + S / 2;
-    if (x < 3 || z < 3 || x > S - 3 || z > S - 3) continue;
-    mm.beginPath(); mm.arc(x, z, 2.6, 0, 7); mm.fill();
-  }
-  const hx = Math.sin(car.heading), hz = Math.cos(car.heading);
-  mm.fillStyle = '#f0c464';
-  mm.beginPath();
-  mm.moveTo(S / 2 + hx * 12, S / 2 + hz * 12);
-  mm.lineTo(S / 2 - hz * 8 - hx * 8, S / 2 + hx * 8 - hz * 8);
-  mm.lineTo(S / 2 + hz * 8 - hx * 8, S / 2 - hx * 8 - hz * 8);
-  mm.closePath(); mm.fill();
-}
-
-let hudT = 0, mapT = 0, lmT = 0, propT = 0;
-function stepHud(dt) {
-  hudT += dt; mapT += dt; lmT += dt;
-  if (hudT > 0.12) {
-    hudT = 0;
-    speedEl.textContent = Math.round(car.speedKmh);
-    stName.textContent = nearestRoadName() || 'شارع بدون اسم';
-    const h = roadAheadHint();
-    if (h) {
-      const far = h.d >= 170;
-      turnTxt.textContent = h.side === 'straight'
-        ? (far ? 'على طول' : 'على طول ' + h.d + ' م')
-        : (h.side === 'right' ? 'يمين ' : 'شمال ') + h.d + ' م';
-      turnEl.classList.toggle('straight', h.side === 'straight');
-      turnArrow.style.transform = h.side === 'right' ? 'rotate(-42deg)'
-        : h.side === 'left' ? 'rotate(42deg)' : 'rotate(0deg)';
-    } else { turnTxt.textContent = '—'; turnEl.classList.add('straight'); turnArrow.style.transform = 'rotate(0deg)'; }
-  }
-  if (mapT > 0.25) { mapT = 0; drawMinimap(); }
-  if (lmT > 0.4) {
-    lmT = 0;
-    const n = nearestLandmark() || nearestPoi();
-    if (n) { lmEl.textContent = n; lmEl.classList.add('on'); } else lmEl.classList.remove('on');
-  }
-}
-
+let propT = 0;
+let HUD = null;
 // ---------------------------------------------------------------- boot
 function showErr(msg) {
   if (window.__bootFail) { window.__bootFail(msg); return; }
@@ -2324,7 +2202,7 @@ function frame(now) {
   stepFlash();
   updateAudio(dt);
   stepCamera(dt);
-  stepHud(dt);
+  if (HUD) HUD.stepHud(dt);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

@@ -21,6 +21,7 @@ async function stableWorld(page) {
   const menu = await page.evaluate(() => ({
     calls: __g.renderer.info.render.calls,
     tris: __g.renderer.info.render.triangles,
+    tileKeys: [...__g.tiles.keys()].sort().join(','),
   }));
   // portrait menu measurement, also without street life
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
