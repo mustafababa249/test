@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.js';
-import { S } from './state.js?v=691db0dffe';
-import { collide, VEHICLES } from './vehicle.js?v=691db0dffe';
+import { S } from './state.js?v=448c254989';
+import { collide, VEHICLES } from './vehicle.js?v=448c254989';
 
 // ---------------------------------------------------------------- camera
 // The chase camera: boom length per orientation, a spring that holds it, look-ahead,

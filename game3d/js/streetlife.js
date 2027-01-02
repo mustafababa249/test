@@ -1,9 +1,9 @@
 import * as THREE from '../vendor/three.module.js';
-import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=691db0dffe';
-import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=691db0dffe';
-import { softDot } from './textures.js?v=691db0dffe';
-import { obstacles } from './vehicle.js?v=691db0dffe';
-import * as MISSIONS from './missions.js?v=691db0dffe';
+import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=448c254989';
+import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=448c254989';
+import { softDot } from './textures.js?v=448c254989';
+import { obstacles } from './vehicle.js?v=448c254989';
+import * as MISSIONS from './missions.js?v=448c254989';
 
 // Street life: traffic, people and dust.
 //
@@ -29,9 +29,18 @@ export function installStreetlife(S) {
 
   // The street at night is not the street with a blue filter on it. The clock lives in
   // js/main.js, which owns time of day; this reads it and never writes it.
+  // The clock is a dep: S.todHours() is a live getter in js/main.js, listed in
+  // TECHNICAL_AUDIT.md under the street-life interface. Nothing here reaches for a global.
+  let todWarned = false;
   function nightFactor() {
-    const g = typeof window !== 'undefined' ? window.__g : null;
-    const h = g && typeof g.todHours === 'function' ? g.todHours() : 13;
+    const h = typeof S.todHours === 'function' ? S.todHours() : NaN;
+    if (!Number.isFinite(h)) {
+      if (!todWarned) {
+        todWarned = true;
+        console.warn('[streetlife] S.todHours() is missing from the street deps: the street stays in daylight');
+      }
+      return 0;
+    }
     if (h >= 19.6) return clamp((h - 19.6) / 0.9, 0, 1);
     if (h <= 6.4) return clamp((6.4 - h) / 0.9, 0, 1);
     return 0;
@@ -1150,9 +1159,9 @@ export function installStreetlife(S) {
   }
 
   // ================================================================ pedestrians
-  const PED_N = 30;
+  const PED_N = 40;
   const peds = [];
-  let pedMesh = null;
+  let pedMesh = null, trayMesh = null;
 
   function pedParts() {
     const shirt = 0xffffff;
@@ -1167,6 +1176,16 @@ export function installStreetlife(S) {
     ];
   }
 
+  // the tray of tea someone is carrying through the street: one small mesh, drawn only
+  // for the carriers, so the whole street stays one extra draw call
+  function trayParts() {
+    return [
+      P_BOX(0.34, 0.03, 0.26, 0x9a8a6a, 0, 0, 0),
+      P_BOX(0.10, 0.10, 0.10, 0xd9d2c0, -0.09, 0.06, 0),
+      P_BOX(0.10, 0.10, 0.10, 0xd9d2c0, 0.09, 0.06, 0),
+    ];
+  }
+
   function initPeds() {
     const geo = partsGeo(pedParts());
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -1178,14 +1197,28 @@ export function installStreetlife(S) {
     const cols = [0xe6e0d4, 0x9fb6c8, 0xb5524a, 0x5f7a63, 0xd9c27a, 0x8a6fa0, 0x4a6a8a];
     for (let i = 0; i < PED_N; i++) {
       m.setColorAt(i, new THREE.Color(cols[i % cols.length]));
+      // every twelfth person: six walking, two carrying, one crossing where there is no
+      // crossing, one kid running, and a pair standing and talking
+      const slot = i % 12;
+      const role = slot < 6 ? 'walk' : slot < 8 ? 'carry' : slot === 8 ? 'cross' : slot === 9 ? 'kid' : 'group';
       peds.push({
-        lane: -1, s: 0, total: 0, dir: 1, speed: 0.9 + (i % 4) * 0.22,
+        lane: -1, s: 0, total: 0, dir: 1,
+        speed: (role === 'kid' ? 1.9 : role === 'cross' ? 1.15 : 0.9) + (i % 4) * 0.18,
         off0: 0, off: 0, fear: 0, side: i % 2 ? 1 : -1, ph: i * 1.7, vis: false, px: 0, pz: 0,
+        role, scale: role === 'kid' ? 0.62 : role === 'group' ? 0.98 : 1,
+        tray: role === 'carry', gx: 0, gz: 0, gyaw: 0, crossPh: i * 0.9,
       });
     }
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
     pedMesh = m;
     scene.add(m);
+    const tm2 = new THREE.InstancedMesh(partsGeo(trayParts()), mat, PED_N);
+    tm2.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    tm2.frustumCulled = false;
+    tm2.count = 0;
+    tm2.name = 'street-trays';
+    scene.add(tm2);
+    trayMesh = tm2;
     seatPeds(true);
   }
 
@@ -1194,7 +1227,9 @@ export function installStreetlife(S) {
     if (!E.length) return;
     const px = car.pos.x, pz = car.pos.y;
     const segs = segsNear(px, pz, 150);
+    let si = -1;
     for (const pd of peds) {
+      si++;
       let best = null, bestS = 0, bd = 1e9;
       for (let t = 0; t < 40 && segs.length; t++) {
         const { E: cand, s: cs, q } = spotOn(segs[(Math.random() * segs.length) | 0], px, pz, 140);
@@ -1210,6 +1245,28 @@ export function installStreetlife(S) {
       pd.off0 = (best.w / 2) + rand(0.85, 1.25);
       pd.off = pd.off0;
       pd.fear = 0;
+      if (pd.role === 'group') {
+        // the second of the pair stands with the first, facing it, and neither moves
+        const mate = peds[si - 1];
+        if (mate && mate.role === 'group' && mate.lane >= 0) {
+          const Ep = NET.edges[mate.lane];
+          const pt = edgePoint(Ep, mate.s);
+          pd.lane = mate.lane;
+          pd.s = mate.s + 0.85 * mate.dir;
+          pd.off0 = mate.off0;
+          pd.off = mate.off0;
+          pd.speed = 0;
+          pd.gx = pt.x - pt.dz * mate.off0 * mate.side + pt.dx * 0.85 * mate.dir;
+          pd.gz = pt.z + pt.dx * mate.off0 * mate.side + pt.dz * 0.85 * mate.dir;
+          pd.gyaw = Math.atan2(-pt.dx * mate.dir, -pt.dz * mate.dir);
+        } else {
+          pd.speed = 0;
+          const pt = edgePoint(best, pd.s);
+          pd.gx = pt.x - pt.dz * pd.off0 * pd.side;
+          pd.gz = pt.z + pt.dx * pd.off0 * pd.side;
+          pd.gyaw = Math.atan2(-pt.dx, -pt.dz) + rand(-0.4, 0.4);
+        }
+      }
       if (initial) pd.vis = true;
     }
   }
@@ -1228,6 +1285,14 @@ export function installStreetlife(S) {
       if (!E) { pd.lane = -1; continue; }
       // after dark the side streets empty: nobody sits out on a 7 m lane
       if (night > 0.5 && (E.w < 9 || pi % 3 === 0)) { pd.vis = false; continue; }
+      if (pd.role === 'group') {
+        // standing and talking: no movement, and the pair faces each other
+        pd.px = pd.gx; pd.pz = pd.gz;
+        const dg = Math.hypot(pd.gx - px, pd.gz - pz);
+        pd.vis = dg < VISIBLE_M;
+        if (dg > RESEAT_M) pd.lane = -1;
+        continue;
+      }
       pd.s += pd.speed * pd.dir * dt;
       if (pd.s > E.len) pd.s = 0;
       else if (pd.s < 0) pd.s = E.len;
@@ -1254,7 +1319,17 @@ export function installStreetlife(S) {
       if (scared > pd.fear) pd.fear += Math.min(0.25, scared - pd.fear + 0.05);
       pd.fear = Math.max(0, pd.fear - dt * 0.45);
       const back = pd.fear * 0.9;
-      pd.off = Math.min(pd.off0 + back, (E.w / 2) + 2.05);
+      if (pd.role === 'cross') {
+        // crossing where there is no crossing: from one kerb to the other and back
+        const amp = E.w / 2 + 1.0;
+        pd.off = amp * Math.cos(tNow * 0.22 + pd.crossPh);
+        pd.side = 1;
+        // a car coming: they break for the kerb they are nearest, they do not keep
+        // strolling across in front of it
+        if (pd.fear > 0.3) pd.off += (pd.off >= 0 ? 1 : -1) * pd.fear * 0.9;
+      } else {
+        pd.off = Math.min(pd.off0 + back, (E.w / 2) + 2.05);
+      }
       const slow = 1 - pd.fear * 0.85;
       pd.s -= pd.speed * pd.dir * dt * (1 - slow);      // the step back is a pause
 
@@ -1291,27 +1366,49 @@ export function installStreetlife(S) {
           pd.off0 = (best.w / 2) + rand(0.85, 1.25);
           pd.off = pd.off0;
           pd.fear = 0;
+          if (pd.role === 'group') {
+            // a group reseated here still has to stand somewhere: without this it would
+            // keep its old anchor at the origin and never be drawn again
+            const pt = edgePoint(best, pd.s);
+            pd.speed = 0;
+            pd.gx = pt.x - pt.dz * pd.off0 * pd.side;
+            pd.gz = pt.z + pt.dx * pd.off0 * pd.side;
+            pd.gyaw = Math.atan2(-pt.dx, -pt.dz) + rand(-0.4, 0.4);
+          }
         }
       }
     }
     // draw
-    let n = 0;
+    let n = 0, nt = 0;
     for (const pd of peds) {
       if (!pd.vis) continue;
-      const bob = Math.abs(Math.sin(tNow * 3.1 + pd.ph)) * 0.06;
+      const bob = Math.abs(Math.sin(tNow * 3.1 + pd.ph)) * (pd.role === 'kid' ? 0.10 : 0.06);
       const E = NET.edges[pd.lane];
       const pt = E ? edgePoint(E, pd.s) : { dx: 0, dz: 1 };
       const dx = pt.dx * pd.dir, dz = pt.dz * pd.dir;
-      _te.set(0, Math.atan2(dx, dz) + (pd.fear > 0.3 ? 0.35 * pd.side : 0), 0);
+      const yaw = pd.role === 'group' ? pd.gyaw
+        : Math.atan2(dx, dz) + (pd.fear > 0.3 ? 0.35 * pd.side : 0);
+      _te.set(0, yaw, 0);
       _tq.setFromEuler(_te);
       _tp.set(pd.px, bob, pd.pz);
-      _tsc.set(1, 1, 1);
+      const sc = pd.scale || 1;
+      _tsc.set(sc, sc, sc);
       _tm.compose(_tp, _tq, _tsc);
       pedMesh.setMatrixAt(n, _tm);
+      if (pd.tray && trayMesh && nt < trayMesh.instanceMatrix.count) {
+        // carried in front at chest height, in the same frame as the body
+        _tp.set(pd.px + Math.sin(yaw) * 0.22, 1.02 * sc + bob, pd.pz + Math.cos(yaw) * 0.22);
+        _tm.compose(_tp, _tq, _tsc);
+        trayMesh.setMatrixAt(nt++, _tm);
+      }
       n++;
     }
     pedMesh.count = n;
     pedMesh.instanceMatrix.needsUpdate = true;
+    if (trayMesh) {
+      trayMesh.count = nt;
+      trayMesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   // ================================================================ dust
@@ -1620,6 +1717,25 @@ export function installStreetlife(S) {
     setJob: (j) => { jobOverride = j ? { active: true, x: j.x, z: j.z, timed: !!j.timed, timeLeft: j.timeLeft || 0, timeLimit: j.timeLimit || 0 } : null; },
     job: () => (job ? { active: job.active, x: Math.round(job.x), z: Math.round(job.z), timed: job.timed } : null),
     parked: () => cars.filter((c) => c.dbl > clock).length,
+    // who is out there and what they are doing: walkers, carriers, crossers, kids, groups
+    people: () => {
+      const out = { total: 0, vis: 0, walk: 0, carry: 0, cross: 0, kid: 0, group: 0, trays: 0, onRoad: 0 };
+      for (const pd of peds) {
+        out.total++;
+        if (!pd.vis) continue;
+        out.vis++;
+        out[pd.role] = (out[pd.role] || 0) + 1;
+        if (pd.tray) out.trays++;
+        const E = NET.edges[pd.lane];
+        if (E && Math.abs(pd.off) < E.w / 2) out.onRoad++;
+      }
+      // the nearest few, so a test can stand next to one instead of hunting the frame
+      out.near = peds.filter((pd) => pd.vis)
+        .map((pd) => ({ role: pd.role, x: +pd.px.toFixed(2), z: +pd.pz.toFixed(2),
+          d: +Math.hypot(pd.px - car.pos.x, pd.pz - car.pos.y).toFixed(1) }))
+        .sort((a, b) => a.d - b.d).slice(0, 5);
+      return out;
+    },
     // where the tea stalls are, so a light can be put on one without matching colours:
     // x, z of the stall centre, the height of the awning top, and the footprint radius
     stalls: () => {
