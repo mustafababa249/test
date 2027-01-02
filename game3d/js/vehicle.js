@@ -3,6 +3,10 @@ import { S } from './state.js';
 import { partsGeo } from './geometry.js';
 import { rickshawParts, sedanParts, pickupParts, cartParts } from './vehicleparts.js';
 
+// The world the vehicle reads: tile map and tile size, bound once from main.js.
+const W = { tiles: null, TILE: 1024 };
+export function bindWorld(d) { if (d.tiles) W.tiles = d.tiles; if (d.TILE) W.TILE = d.TILE; }
+
 // ---------------------------------------------------------------- vehicles
 // Every part is baked into ONE vertex-coloured mesh, so a readable silhouette
 // costs a single draw call instead of twenty.
@@ -75,4 +79,105 @@ export function setVehicle(kind) {
   shadowCar(carGroup);
   car.v = 0; car.lat = 0;
   document.querySelectorAll('.veh').forEach((el) => el.classList.toggle('on', el.dataset.k === kind));
+}
+
+export function physicsStep(st, inp, spec, dt) {
+  // inp: {steer, gas, brake, hand} booleans/-1..1 ; st: {v, heading, lat}
+  const gas = inp.gas ? 1 : 0, brake = inp.brake ? 1 : 0, hand = !!inp.hand;
+  const v = st.v;
+
+  // longitudinal: engine builds as speed rises toward the top speed
+  const engine = gas * spec.accel * Math.max(0, 1 - Math.max(0, v) / spec.max);
+  let dv = engine * dt;
+  dv -= spec.drag * v * dt;                       // air drag
+  dv -= spec.roll * Math.sign(v) * dt;            // rolling resistance
+  if (brake) {
+    if (v > 0.4) dv -= spec.brakeDecel * dt;      // braking, never reverses the sign
+    else if (v > -spec.revMax + 0.2) dv -= spec.revAccel * dt; // reverse from a stop
+  }
+  if (hand) dv -= Math.sign(v) * spec.brakeDecel * 0.55 * dt;
+  st.v = v + dv;
+  if (!gas && !brake && Math.abs(st.v) < 0.25) st.v = 0;
+  st.v = Math.max(-spec.revMax, Math.min(spec.max, st.v));
+
+  // steering: a short ramp into the lock (and a quicker return), and less lock at speed
+  const target = Math.max(-1, Math.min(1, inp.steer || 0));
+  const prevSteer = st.steer || 0;
+  const rate = Math.abs(target) > Math.abs(prevSteer) ? 4.2 : 7.0;
+  st.steer = prevSteer + Math.max(-rate * dt, Math.min(rate * dt, target - prevSteer));
+  const sp = Math.abs(st.v);
+  const spN = Math.min(1, sp / 33.3);
+  // lock: 35 degrees at rest down to 8 degrees at 120 km/h, with input^1.6 for feel
+  const lockFactor = 1 - 0.77 * spN;
+  const sIn = Math.sign(st.steer) * Math.pow(Math.abs(st.steer), 1.6);
+  const steerAngle = sIn * spec.maxSteer * lockFactor;
+  let yawRate = (st.v / spec.wheelbase) * Math.tan(steerAngle);
+  // graded grip ceiling: past the limit the tyre gives up gently instead of clipping
+  const capBase = (hand ? 0.55 : 1) * spec.latMax / Math.max(sp, 1.5);
+  const over = Math.abs(yawRate) - capBase;
+  if (over > 0) {
+    // at most 35% past the grip ceiling, so the car slides wide instead of railing round
+    const soft = Math.min(capBase * 0.35, over * 0.15);
+    yawRate = Math.sign(yawRate) * (capBase + soft);
+    st.gripOver = over;
+  } else st.gripOver = 0;
+  st.heading += yawRate * dt;
+
+  // lateral: grip holds the line; the handbrake lets the back slide
+  if (hand) {
+    st.lat += -yawRate * sp * 0.85 * dt;
+    st.lat *= Math.max(0, 1 - 1.15 * dt);
+  } else {
+    st.lat *= Math.max(0, 1 - 11 * dt);
+  }
+  // keep a slide inside 25 degrees
+  const latCap = Math.tan(25 * Math.PI / 180) * Math.max(2, Math.abs(st.v));
+  st.lat = Math.max(-latCap, Math.min(latCap, st.lat));
+  st.yawRate = yawRate;
+  // slip angle: what the tyres are actually doing, published for the audio pass
+  st.slipAngle = Math.abs(st.lat) / Math.max(1.5, Math.abs(st.v)) + (hand ? 0.30 : 0);
+  return st;
+}
+
+export function collide(nx, nz, rad) {
+  const tiles = W.tiles, TILE = W.TILE;
+  const r = rad || 1.45;
+  const ptx = Math.floor(nx / TILE), ptz = Math.floor(nz / TILE);
+  const gx = Math.floor(nx / 96), gz = Math.floor(nz / 96);
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const t = tiles.get((ptx + dx) + '_' + (ptz + dz));
+      if (!t || !t.grid.size) continue;
+      for (let zz = -1; zz <= 1; zz++) {
+        for (let xx = -1; xx <= 1; xx++) {
+          const arr = t.grid.get((gx + xx) + ',' + (gz + zz));
+          if (!arr) continue;
+          for (const i of arr) {
+            if (nx > t.aabb[i] - r && nx < t.aabb[i + 2] + r && nz > t.aabb[i + 1] - r && nz < t.aabb[i + 3] + r) return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
+export function inWater(x, z) {
+  const tiles = W.tiles, TILE = W.TILE;
+  const ptx = Math.floor(x / TILE), ptz = Math.floor(z / TILE);
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const t = tiles.get((ptx + dx) + '_' + (ptz + dz));
+      if (!t) continue;
+      for (const poly of t.water) {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const xi = poly[i][0], zi = poly[i][1], xj = poly[j][0], zj = poly[j][1];
+          if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+        }
+        if (inside) return true;
+      }
+    }
+  }
+  return false;
 }
