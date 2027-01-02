@@ -233,3 +233,16 @@ Changing that shape breaks two modules at once; tell both specialists in the sam
 - `stepCar(dt)` is the only thing that advances the car, and only the frame loop calls it.
 - Changing the feel is a separate job from changing this API. A feel change needs a
   before/after number from `tools/qa/measure-impact.js` and `measure-camera.js`.
+
+## The menu gate: why 20/39,793 was not a world
+
+The QA harness used to drain the streaming queue before reading the menu numbers. Draining
+with the car standing still makes the tile layer rebuild the tiles it considers stale, and
+a rebuilt tile is built from the car's position instead of from wherever it was first
+built: the harness then measured 20 draw calls and 39,793 triangles while the player was
+looking at 40 calls and 118,343 triangles. Both numbers were stable and repeatable, which
+is what made it look like two worlds.
+
+The menu is now measured on a fixed 6 s settle, and the drain is used only by
+`dump-meshes.js`, which needs a still scene. Five consecutive runs give 40 / 118,343 with
+no spread. If a menu number ever moves again, check the settle before believing it.

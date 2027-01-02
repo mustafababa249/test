@@ -4,49 +4,65 @@ import * as THREE from '../vendor/three.module.js';
 // at boot; nothing is downloaded.
 
 function makeWallTexture() {
-  // one texture tile = one storey (3.0 m) x ~4.2 m of wall: floor slab line, plaster,
-  // a real window with reveal, frame, sill and grille. UVs repeat per storey in prism().
-  const S = 128;
+  // One tile = one storey (3.0 m) x ~4.2 m of wall. Drawn in code: no download, and the
+  // contrast is pushed hard because at 30-60 m a phone screen washes a subtle texture
+  // out into a flat box. Deep window recess, light frame, sill, slab shadow, grille.
+  const S = 256;
   const c = document.createElement('canvas');
   c.width = S; c.height = S;
   const g = c.getContext('2d');
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
-  // plaster grain and damp stains
-  for (let i = 0; i < 1100; i++) {
+  // plaster grain
+  for (let i = 0; i < 2600; i++) {
     const x = Math.random() * S, y = Math.random() * S;
-    g.fillStyle = 'rgba(150,128,96,' + (0.03 + Math.random() * 0.06) + ')';
+    g.fillStyle = 'rgba(140,118,86,' + (0.02 + Math.random() * 0.07) + ')';
     g.fillRect(x, y, 2, 2);
   }
-  for (let i = 0; i < 5; i++) {
-    const x = Math.random() * S, w = 8 + Math.random() * 22, h = 20 + Math.random() * 60;
+  // damp stains running down from the slab line
+  for (let i = 0; i < 6; i++) {
+    const x = Math.random() * S, w = 14 + Math.random() * 34, h = 40 + Math.random() * 110;
     const grd = g.createLinearGradient(0, 0, 0, h);
-    grd.addColorStop(0, 'rgba(120,100,70,0.14)');
-    grd.addColorStop(1, 'rgba(120,100,70,0)');
-    g.fillStyle = grd; g.fillRect(x, S - h, w, h);
+    grd.addColorStop(0, 'rgba(110,90,62,0.20)');
+    grd.addColorStop(1, 'rgba(110,90,62,0)');
+    g.fillStyle = grd; g.fillRect(x, 0, w, h);
   }
-  // floor slab line at the top of the storey
-  g.fillStyle = 'rgba(255,255,255,0.42)'; g.fillRect(0, 0, S, 5);
-  g.fillStyle = 'rgba(80,64,44,0.28)'; g.fillRect(0, 5, S, 3);
-  // window: recess shadow, frame, glass, mullion, grille, sill
-  const wx = 20, winY = 32, ww = 52, wh = 54;
-  g.fillStyle = 'rgba(40,32,22,0.45)'; g.fillRect(wx - 5, winY - 5, ww + 10, wh + 10);
-  g.fillStyle = '#b9b2a2'; g.fillRect(wx - 3, winY - 3, ww + 6, wh + 6);
-  g.fillStyle = '#2e3438'; g.fillRect(wx, winY, ww, wh);
-  g.fillStyle = 'rgba(150,180,200,0.35)'; g.fillRect(wx + 3, winY + 3, ww - 6, 14);
-  g.fillStyle = 'rgba(185,178,162,0.95)';
-  g.fillRect(wx + ww / 2 - 1, winY, 2, wh);
-  g.fillRect(wx, winY + wh / 2 - 1, ww, 2);
-  // grille bars on some windows
-  if (Math.random() > 0.45) {
-    g.fillStyle = 'rgba(30,30,30,0.55)';
-    for (let i = 4; i < ww; i += 9) g.fillRect(wx + i, winY, 1, wh);
+  // floor slab: a dark shadow line under the slab, a lit edge on top of it
+  g.fillStyle = 'rgba(58,46,32,0.55)'; g.fillRect(0, 0, S, 10);
+  g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillRect(0, 10, S, 4);
+  g.fillStyle = 'rgba(90,72,50,0.18)'; g.fillRect(0, 14, S, 10);
+  // window: deep reveal, frame, glass, mullion, grille, sill with its own shadow
+  const wx = 40, winY = 64, ww = 104, wh = 108;
+  g.fillStyle = 'rgba(28,22,14,0.72)'; g.fillRect(wx - 10, winY - 10, ww + 20, wh + 20);
+  g.fillStyle = '#cfc7b4'; g.fillRect(wx - 6, winY - 6, ww + 12, wh + 12);
+  const glass = g.createLinearGradient(0, winY, 0, winY + wh);
+  glass.addColorStop(0, '#1b2429');
+  glass.addColorStop(0.55, '#2b3a42');
+  glass.addColorStop(1, '#151d21');
+  g.fillStyle = glass; g.fillRect(wx, winY, ww, wh);
+  g.fillStyle = 'rgba(168,205,228,0.42)'; g.fillRect(wx + 4, winY + 4, ww - 8, 26);
+  g.fillStyle = 'rgba(232,226,210,0.95)';
+  g.fillRect(wx + ww / 2 - 2, winY, 4, wh);
+  g.fillRect(wx, winY + wh / 2 - 2, ww, 4);
+  if (Math.random() > 0.4) {
+    g.fillStyle = 'rgba(22,22,22,0.62)';
+    for (let i = 6; i < ww; i += 11) g.fillRect(wx + i, winY, 2, wh);
   }
-  g.fillStyle = 'rgba(255,255,255,0.6)'; g.fillRect(wx - 6, winY + wh + 3, ww + 12, 3);
-  g.fillStyle = 'rgba(50,40,28,0.30)'; g.fillRect(wx - 6, winY + wh + 6, ww + 12, 4);
+  g.fillStyle = 'rgba(255,255,255,0.85)'; g.fillRect(wx - 12, winY + wh + 8, ww + 24, 6);
+  g.fillStyle = 'rgba(42,32,20,0.45)'; g.fillRect(wx - 12, winY + wh + 14, ww + 24, 9);
+  // an AC unit under some windows: the small thing that makes a wall look lived in
+  if (Math.random() > 0.55) {
+    const ax = wx + ww - 26, ay = winY + wh + 26;
+    g.fillStyle = 'rgba(30,26,20,0.35)'; g.fillRect(ax + 3, ay + 3, 42, 26);
+    g.fillStyle = '#c9c6bc'; g.fillRect(ax, ay, 42, 26);
+    g.fillStyle = 'rgba(90,90,86,0.75)'; g.fillRect(ax + 3, ay + 4, 36, 3);
+    g.fillStyle = 'rgba(70,70,66,0.55)';
+    for (let i = 6; i < 38; i += 5) g.fillRect(ax + i, ay + 9, 2, 13);
+  }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = 4;
+  t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
