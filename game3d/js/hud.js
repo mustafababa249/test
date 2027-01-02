@@ -1,6 +1,6 @@
 // HUD and minimap. Installed at the end of boot, once the world and the DOM are ready.
 export function installHud(S) {
-  const { car, tiles, DRIVABLE, mm, nearestLandmark, nearestPoi } = S;
+  const { car, tiles, DRIVABLE, mm, nearestLandmark, nearestPoi, landmarks, project } = S;
   const speedEl = document.querySelector('#speed b'), stName = document.querySelector('#stname'), lmEl = document.querySelector('#lm');
   const turnEl = document.querySelector('#turn'), turnTxt = document.querySelector('#turnTxt'), turnArrow = document.querySelector('#turnArrow');
   let hudT = 0, mapT = 0, lmT = 0;
@@ -87,8 +87,9 @@ function drawMinimap() {
     }
   }
   mm.fillStyle = 'rgba(224,176,79,.95)';
-  for (const l of LANDMARKS) {
-    const x = ((l.lon - LON0) * MX - cx) * sc + S / 2, z = (-(l.lat - LAT0) * MZ - cz) * sc + S / 2;
+  for (const l of landmarks()) {
+    const q = project(l.lat, l.lon);
+    const x = (q[0] - cx) * sc + S / 2, z = (q[1] - cz) * sc + S / 2;
     if (x < 3 || z < 3 || x > S - 3 || z > S - 3) continue;
     mm.beginPath(); mm.arc(x, z, 2.6, 0, 7); mm.fill();
   }

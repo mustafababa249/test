@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=d938d79eed';
+import * as THREE from '../vendor/three.module.js?v=66d72f1416';
 
 // The one owner of state that more than one area writes.
 // Modules import S and read/write through it; main.js keeps local aliases so existing

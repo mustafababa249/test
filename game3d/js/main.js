@@ -1,15 +1,15 @@
-import * as THREE from '../vendor/three.module.js?v=d938d79eed';
-import { installHud } from './hud.js?v=d938d79eed';
-import { installStreetlife } from './streetlife.js?v=d938d79eed';
-import { S } from './state.js?v=d938d79eed';
-import * as AUDIO from './audio.js?v=d938d79eed';
-import * as MISSIONS from './missions.js?v=d938d79eed';
-import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep } from './vehicle.js?v=d938d79eed';
-import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=d938d79eed';
-import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=d938d79eed';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=d938d79eed';
-import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=d938d79eed';
-import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=d938d79eed';
+import * as THREE from '../vendor/three.module.js?v=66d72f1416';
+import { installHud } from './hud.js?v=66d72f1416';
+import { installStreetlife } from './streetlife.js?v=66d72f1416';
+import { S } from './state.js?v=66d72f1416';
+import * as AUDIO from './audio.js?v=66d72f1416';
+import * as MISSIONS from './missions.js?v=66d72f1416';
+import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep } from './vehicle.js?v=66d72f1416';
+import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=66d72f1416';
+import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=66d72f1416';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=66d72f1416';
+import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=66d72f1416';
+import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=66d72f1416';
 
 
 const $ = (s) => document.querySelector(s);
@@ -926,6 +926,21 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 });
 
+// The HUD and minimap were imported but never installed after the split: no speed,
+// no street name, no turn hint, and a blank compass. Installed here, once, after the
+// world exists and before the first frame.
+// POIs are [name, lat, lon] triples; the HUD asks for the nearest one by name.
+function nearestPoi() {
+  let best = 45, name = null;
+  for (const q of POIS) {
+    const x = (q[2] - LON0) * MX, z = -(q[1] - LAT0) * MZ;
+    const d = Math.hypot(x - car.pos.x, z - car.pos.y);
+    if (d < best) { best = d; name = q[0]; }
+  }
+  return name;
+}
+
+HUD = installHud({ car, tiles, DRIVABLE, landmarks: () => LANDMARKS, project: (lat, lon) => [(lon - LON0) * MX, -(lat - LAT0) * MZ], mm: document.querySelector('#mm').getContext('2d'), nearestLandmark, nearestPoi });
 MISSIONS.init({ car, scene, tiles, get landmarks() { return LANDMARKS; }, getStreet: () => (document.querySelector('#stname') || {}).textContent || '' });
 bindStep({ input, kbd, readKeys, headLight, collideReaction });
 bindCamera({ camera, sun, sunDir: SUN_DIR, ground });
