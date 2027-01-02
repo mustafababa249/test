@@ -2,6 +2,8 @@ import * as THREE from '../vendor/three.module.js';
 import { installHud } from './hud.js';
 import { installStreetlife } from './streetlife.js';
 import { S } from './state.js';
+import * as AUDIO from './audio.js';
+import * as MISSIONS from './missions.js';
 import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep } from './vehicle.js';
 import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js';
 import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js';
@@ -603,6 +605,7 @@ function stepDebris(dt) {
 
 function collideReaction(dv, x, z) {
   const strength = Math.min(1, dv / 12);
+  AUDIO.playImpact(strength);
   impactSound(strength); sounds++;
   addTrauma(Math.min(0.85, strength * 1.1));
   if (dv > 8) {
@@ -699,13 +702,24 @@ function initAudio() {
   if (actx.state === 'suspended') actx.resume();
 }
 
-addEventListener('pointerdown', initAudio, { once: true, passive: true });
+addEventListener('pointerdown', () => { AUDIO.init(); initAudio(); }, { once: true, passive: true });
 document.addEventListener('visibilitychange', () => {
   if (!actx) return;
   if (document.hidden) actx.suspend(); else actx.resume();
 });
 
 function updateAudio(dt) {
+  // the exported audio surface gets the same numbers the built-in audio uses, so the
+  // audio pass can take over without main.js changing
+  {
+    const spec0 = VEHICLES[S.clock.vehicle];
+    const sp0 = Math.abs(car.v);
+    const t0 = (input.gas || kbd.gas) ? 1 : 0;
+    const load = Math.min(1, t0 * 0.7 + sp0 / Math.max(1, spec0.max) * 0.6);
+    AUDIO.setEngine(load);
+    AUDIO.setTyres(Math.min(1, Math.abs(car.lat) / 6));
+    AUDIO.setWind(Math.min(1, sp0 / 33.3));
+  }
   if (!audio || !actx) return;
   const spec = VEHICLES[S.clock.vehicle];
   const sp = Math.abs(car.v);
@@ -1031,6 +1045,7 @@ function frame(now) {
     stepDebris(dt);
     stepFlash();
     updateAudio(dt);
+    MISSIONS.update(dt);
     stepCamera(dt);
   }
   if (HUD) HUD.stepHud(dt);
@@ -1048,6 +1063,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 });
 
+MISSIONS.init({ car, get landmarks() { return LANDMARKS; }, getStreet: () => (document.querySelector('#stname') || {}).textContent || '' });
 bindStep({ input, kbd, readKeys, headLight, collideReaction });
 bindCamera({ camera, sun, sunDir: SUN_DIR, ground });
 bindWorldState({ tiles, TILE, buildTile, getJSON, EXIST, loading, CITY, scene,
