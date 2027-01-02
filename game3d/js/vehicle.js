@@ -1,7 +1,7 @@
-import * as THREE from '../vendor/three.module.js';
-import { S } from './state.js';
-import { partsGeo } from './geometry.js';
-import { rickshawParts, sedanParts, pickupParts, cartParts } from './vehicleparts.js';
+import * as THREE from '../vendor/three.module.js?v=a82ad9135e';
+import { S } from './state.js?v=a82ad9135e';
+import { partsGeo } from './geometry.js?v=a82ad9135e';
+import { rickshawParts, sedanParts, pickupParts, cartParts } from './vehicleparts.js?v=a82ad9135e';
 
 const car = S.car;   // owned by js/state.js
 
@@ -189,6 +189,41 @@ export function inWater(x, z) {
   return false;
 }
 
+// ---------------------------------------------------------------- dynamic obstacles
+// Street life owns the traffic cars; the player has to be able to hit them. Each frame
+// street life replaces this list with the cars it wants solid, as {x, z, r}.
+// Only the player's own movement tests it: the camera keeps using the static collide,
+// so a passing car never pushes the camera.
+export const obstacles = [];
+
+export function collideDynamic(nx, nz, rad) {
+  const r = rad || 1.45;
+  if (collide(nx, nz, r)) return true;
+  for (let i = 0; i < obstacles.length; i++) {
+    const o = obstacles[i];
+    const dx = nx - o.x, dz = nz - o.z, rr = r + (o.r || 1.2);
+    if (dx * dx + dz * dz < rr * rr) return true;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------- frozen surface
+// Everything another module may use. These are reads: they never change the car.
+// The car itself is S.car; read it through here so the physics stays free to change
+// what it stores without breaking street life or the HUD.
+export function carState() { return S.car; }
+export function pose() { return { x: S.car.pos.x, z: S.car.pos.y, heading: S.car.heading }; }
+export function speed() {
+  return {
+    v: S.car.v,                                  // m/s, signed: negative is reverse
+    kmh: Math.abs(S.car.v) * 3.6,
+    lateral: S.car.lat,                          // m/s sideways
+    slip: S.car.slipAngle || 0,                  // radians-ish, 0 = gripping
+    yawRate: S.car.yawRate || 0,
+  };
+}
+export function isBlocked(x, z, r) { return collide(x, z, r || 1.45); }
+
 export function stepCar(dt) {
   const { input, kbd, readKeys, headLight, collideReaction } = E;
   readKeys();
@@ -206,10 +241,10 @@ export function stepCar(dt) {
   let nx = car.pos.x + (fx * car.v + rx * car.lat) * dt;
   let nz = car.pos.y + (fz * car.v + rz * car.lat) * dt;
 
-  if (collide(nx, nz)) {
+  if (collideDynamic(nx, nz)) {
     const vBefore = Math.abs(car.v);
-    if (!collide(car.pos.x, nz)) { nx = car.pos.x; car.v *= 0.45; }
-    else if (!collide(nx, car.pos.y)) { nz = car.pos.y; car.v *= 0.45; }
+    if (!collideDynamic(car.pos.x, nz)) { nx = car.pos.x; car.v *= 0.45; }
+    else if (!collideDynamic(nx, car.pos.y)) { nz = car.pos.y; car.v *= 0.45; }
     else { nx = car.pos.x; nz = car.pos.y; car.v *= -0.12; car.lat = 0; }
     const dvHit = Math.abs(vBefore - Math.abs(car.v));
     if (dvHit > 1.5) collideReaction(dvHit, nx, nz);

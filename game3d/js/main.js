@@ -1,15 +1,15 @@
-import * as THREE from '../vendor/three.module.js';
-import { installHud } from './hud.js';
-import { installStreetlife } from './streetlife.js';
-import { S } from './state.js';
-import * as AUDIO from './audio.js';
-import * as MISSIONS from './missions.js';
-import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep } from './vehicle.js';
-import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js';
-import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js';
-import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js';
-import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js';
+import * as THREE from '../vendor/three.module.js?v=a82ad9135e';
+import { installHud } from './hud.js?v=a82ad9135e';
+import { installStreetlife } from './streetlife.js?v=a82ad9135e';
+import { S } from './state.js?v=a82ad9135e';
+import * as AUDIO from './audio.js?v=a82ad9135e';
+import * as MISSIONS from './missions.js?v=a82ad9135e';
+import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep } from './vehicle.js?v=a82ad9135e';
+import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=a82ad9135e';
+import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=a82ad9135e';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=a82ad9135e';
+import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=a82ad9135e';
+import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=a82ad9135e';
 
 
 const $ = (s) => document.querySelector(s);
@@ -605,8 +605,7 @@ function stepDebris(dt) {
 
 function collideReaction(dv, x, z) {
   const strength = Math.min(1, dv / 12);
-  AUDIO.playImpact(strength);
-  impactSound(strength); sounds++;
+  AUDIO.playImpact(strength); sounds++;
   addTrauma(Math.min(0.85, strength * 1.1));
   if (dv > 8) {
     // hit stop: the simulation freezes, the camera and the audio keep running
@@ -629,148 +628,6 @@ let flashEl = null;
   flashEl = document.createElement('div');
   flashEl.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:#fff;opacity:0;pointer-events:none;z-index:60';
   document.body.appendChild(flashEl);
-}
-
-// ---------------------------------------------------------------- audio
-// Procedural engine, tyres and wind. No samples: two oscillators through a lowpass,
-// one noise buffer reused by the rattle, the tyres and the wind.
-let actx = null, audio = null, audioFails = 0;
-
-function noiseBuffer(ctx, seconds, rate) {
-  const len = Math.floor((rate || 22050) * seconds);
-  const buf = ctx.createBuffer(1, len, rate || 22050);
-  const d = buf.getChannelData(0);
-  let last = 0;
-  for (let i = 0; i < len; i++) {
-    const w = Math.random() * 2 - 1;
-    last = 0.82 * last + 0.18 * w;      // a little low-pass so it reads as air, not hiss
-    d[i] = last * 1.7;
-  }
-  return buf;
-}
-
-function initAudio() {
-  if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) { audioFails++; return; }
-  try { actx = new AC({ latencyHint: 'interactive' }); } catch (e) { audioFails++; return; }
-  const master = actx.createGain(); master.gain.value = 0.85;
-  const comp = actx.createDynamicsCompressor();
-  comp.threshold.value = -16; comp.knee.value = 10; comp.ratio.value = 3.5;
-  comp.attack.value = 0.005; comp.release.value = 0.2;
-  master.connect(comp); comp.connect(actx.destination);
-
-  const buf = noiseBuffer(actx, 2);
-
-  // engine: sawtooth fundamental + square octave through one lowpass, plus a rattle
-  const engGain = actx.createGain(); engGain.gain.value = 0.0001;
-  const engFilter = actx.createBiquadFilter();
-  engFilter.type = 'lowpass'; engFilter.frequency.value = 520; engFilter.Q.value = 5;
-  const osc1 = actx.createOscillator(); osc1.type = 'sawtooth'; osc1.frequency.value = 30;
-  const osc2 = actx.createOscillator(); osc2.type = 'square'; osc2.frequency.value = 60;
-  const g1 = actx.createGain(); g1.gain.value = 0.55;
-  const g2 = actx.createGain(); g2.gain.value = 0.20;
-  osc1.connect(g1); osc2.connect(g2); g1.connect(engFilter); g2.connect(engFilter);
-  const rattle = actx.createBufferSource(); rattle.buffer = buf; rattle.loop = true;
-  const rattleHP = actx.createBiquadFilter(); rattleHP.type = 'highpass'; rattleHP.frequency.value = 240;
-  const rattleGain = actx.createGain(); rattleGain.gain.value = 0.05;
-  rattle.connect(rattleHP); rattleHP.connect(rattleGain); rattleGain.connect(engFilter);
-  engFilter.connect(engGain); engGain.connect(master);
-
-  // tyres: one noise buffer through a bandpass at 1800 Hz, driven by slip angle
-  const tyreSrc = actx.createBufferSource(); tyreSrc.buffer = buf; tyreSrc.loop = true;
-  const tyreBP = actx.createBiquadFilter(); tyreBP.type = 'bandpass';
-  tyreBP.frequency.value = 1800; tyreBP.Q.value = 1.6;
-  const tyreGain = actx.createGain(); tyreGain.gain.value = 0.0001;
-  tyreSrc.connect(tyreBP); tyreBP.connect(tyreGain); tyreGain.connect(master);
-
-  // wind: same buffer through a lowpass, linear with speed and capped
-  const windSrc = actx.createBufferSource(); windSrc.buffer = buf; windSrc.loop = true;
-  const windLP = actx.createBiquadFilter(); windLP.type = 'lowpass'; windLP.frequency.value = 600;
-  const windGain = actx.createGain(); windGain.gain.value = 0.0001;
-  windSrc.connect(windLP); windLP.connect(windGain); windGain.connect(master);
-
-  // impact: two short layers, metal and glass, fired per collision
-  const impGain = actx.createGain(); impGain.gain.value = 0.0001; impGain.connect(master);
-  const impMetal = actx.createBiquadFilter(); impMetal.type = 'bandpass';
-  impMetal.frequency.value = 320; impMetal.Q.value = 0.9; impMetal.connect(impGain);
-  const impGlass = actx.createBiquadFilter(); impGlass.type = 'highpass';
-  impGlass.frequency.value = 3200; impGlass.connect(impGain);
-
-  osc1.start(); osc2.start(); rattle.start(); tyreSrc.start(); windSrc.start();
-  audio = { master, comp, engGain, engFilter, osc1, osc2, rattleGain, tyreSrc, tyreBP, tyreGain, windLP, windGain, impGain, impMetal, impGlass, buf };
-  if (actx.state === 'suspended') actx.resume();
-}
-
-addEventListener('pointerdown', () => { AUDIO.init(); initAudio(); }, { once: true, passive: true });
-document.addEventListener('visibilitychange', () => {
-  if (!actx) return;
-  if (document.hidden) actx.suspend(); else actx.resume();
-});
-
-function updateAudio(dt) {
-  // the exported audio surface gets the same numbers the built-in audio uses, so the
-  // audio pass can take over without main.js changing
-  {
-    const spec0 = VEHICLES[S.clock.vehicle];
-    const sp0 = Math.abs(car.v);
-    const t0 = (input.gas || kbd.gas) ? 1 : 0;
-    const load = Math.min(1, t0 * 0.7 + sp0 / Math.max(1, spec0.max) * 0.6);
-    AUDIO.setEngine(load);
-    AUDIO.setTyres(Math.min(1, Math.abs(car.lat) / 6));
-    AUDIO.setWind(Math.min(1, sp0 / 33.3));
-  }
-  if (!audio || !actx) return;
-  const spec = VEHICLES[S.clock.vehicle];
-  const sp = Math.abs(car.v);
-  const throttle = (input.gas || kbd.gas) ? 1 : 0;
-  const braking = (input.brake || kbd.brake) ? 1 : 0;
-  // rpm: idle plus a speed band, pulled up by the throttle
-  const gearSpan = Math.max(0.35, 0.28 + 0.72 * (sp / Math.max(1, spec.max)));
-  const rpm = 800 + (sp / Math.max(1, spec.max)) * 5200 * gearSpan + throttle * 420 + braking * 120;
-  const f = 30 + (rpm / 60) * 3.2;
-  const now = actx.currentTime;
-  audio.osc1.frequency.setTargetAtTime(f, now, 0.05);
-  audio.osc2.frequency.setTargetAtTime(f * 2.02, now, 0.05);
-  audio.engFilter.frequency.setTargetAtTime(400 + throttle * 2600, now, 0.08);
-  const idle = sp < 1.2 ? 0.028 : 0.05;   // a stopped car idles, it does not hum at driving level
-  const engLevel = idle + throttle * 0.15 + (sp / Math.max(1, spec.max)) * 0.05;
-  audio.engGain.gain.setTargetAtTime(engLevel, now, 0.1);
-  audio.rattleGain.gain.setTargetAtTime(0.02 + throttle * 0.05 + (sp > 1 ? 0.02 : 0), now, 0.1);
-
-  // slip angle from the lateral speed the physics already tracks
-  const slip = Math.max(car.slipAngle || 0, Math.abs(car.lat) / Math.max(1.5, sp));
-  const squeal = slip > 0.35 ? Math.min(1, (slip - 0.35) / 0.5) : 0;
-  const tyreLevel = Math.min(0.16, slip * 0.22) + squeal * 0.1;
-  audio.tyreGain.gain.setTargetAtTime(tyreLevel, now, 0.06);
-  audio.tyreBP.frequency.setTargetAtTime(1500 + squeal * 900, now, 0.1);
-
-  const speedRatio = Math.min(1, sp / 33);
-  let windLevel = Math.min(0.09, speedRatio * 0.09);
-  windLevel *= (1 - Math.min(0.45, engLevel * 2.2));   // duck the wind when the engine rises
-  audio.windGain.gain.setTargetAtTime(windLevel, now, 0.12);
-  audio.windLP.frequency.setTargetAtTime(420 + speedRatio * 420, now, 0.12);
-}
-
-function impactSound(strength) {
-  if (!audio || !actx) return;
-  const t = actx.currentTime;
-  const g = audio.impGain.gain;
-  g.cancelScheduledValues(t);
-  g.setValueAtTime(Math.min(0.9, 0.18 + strength * 0.7), t);
-  g.exponentialRampToValueAtTime(0.0001, t + 0.28);
-  const m = actx.createBufferSource(); m.buffer = audio.buf;
-  const mg = actx.createGain(); mg.gain.value = Math.min(0.6, 0.2 + strength * 0.5);
-  const mlp = actx.createBiquadFilter(); mlp.type = 'bandpass';
-  mlp.frequency.value = 240 + strength * 180; mlp.Q.value = 0.8;
-  m.connect(mlp); mlp.connect(mg); mg.connect(audio.impGain);
-  const gl = actx.createBufferSource(); gl.buffer = audio.buf;
-  const gg = actx.createGain(); gg.gain.value = Math.min(0.35, strength * 0.3);
-  const ghp = actx.createBiquadFilter(); ghp.type = 'highpass'; ghp.frequency.value = 3600;
-  gl.connect(ghp); ghp.connect(gg); gg.connect(audio.impGain);
-  m.start(t); m.stop(t + 0.3); gl.start(t); gl.stop(t + 0.18);
-  audio.engGain.gain.setTargetAtTime(0.01, t, 0.04);
-  audio.engGain.gain.setTargetAtTime(0.05, t + 0.12, 0.2);
 }
 
 // ---------------------------------------------------------------- camera
@@ -934,7 +791,7 @@ async function boot() {
     probe: (x, z, r) => collide(x, z, r),
     drive: (g, b, s) => { input.gas = !!g; input.brake = !!b; input.steer = s || 0; },
     audio: () => ({
-      state: actx ? actx.state : 'none',
+      state: AUDIO.state(),
       freq: audio ? +audio.osc1.frequency.value.toFixed(1) : 0,
       filter: audio ? Math.round(audio.engFilter.frequency.value) : 0,
       engine: audio ? +audio.engGain.gain.value.toFixed(4) : 0,
@@ -942,7 +799,7 @@ async function boot() {
       wind: audio ? +audio.windGain.gain.value.toFixed(4) : 0,
       nodes: audio ? 1 : 0,
     }),
-    initAudio: () => { initAudio(); return actx ? actx.state : 'none'; },
+    initAudio: () => { AUDIO.init(); return AUDIO.state(); },
     collide: (x, z, r) => collide(x, z, r || 1.45),
     hitState: () => ({
       trauma: +(car.trauma || 0).toFixed(3),
@@ -1023,6 +880,25 @@ function degradeQuality() {
 // Harness only: freezes the simulation so two runs measure the same scene.
 let HARNESS_FREEZE = false;
 
+// Fixed timestep: the simulation always advances in the same 1/60 s slices, however
+// fast the screen refreshes, so two phones with different frame rates drive the same
+// car the same way. Leftover time is carried in the accumulator; a long stall is
+// capped at five slices so the car cannot teleport after a tab switch.
+const FIXED_DT = 1 / 60;
+let simAcc = 0;
+
+function simulate(dt, nowMs) {
+  const frozen = performance.now() < hitStopUntil;
+  if (running && !frozen) { stepCar(dt); updateStreaming(car.pos.x, car.pos.y); }
+  if (LIFE) { LIFE.stepTraffic(dt); LIFE.stepPeds(dt, nowMs / 1000); LIFE.stepDust(dt, nowMs / 1000); }
+  propT += dt; if (propT > 0.4) { propT = 0; updatePropLod(car.pos.x, car.pos.y); }
+  stepDebris(dt);
+  stepFlash();
+  AUDIO.update(dt, { speed: Math.abs(car.v), maxSpeed: VEHICLES[S.clock.vehicle].max, throttle: (input.gas || kbd.gas) ? 1 : 0, braking: (input.brake || kbd.brake) ? 1 : 0, lateral: car.lat, slipAngle: car.slipAngle || 0 });
+  MISSIONS.update(dt);
+  stepCamera(dt);
+}
+
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -1037,16 +913,11 @@ function frame(now) {
   sun.target.position.set(car.pos.x, 0, car.pos.y);
   sun.position.copy(SUN_DIR).multiplyScalar(260).add(sun.target.position);
   sun.target.updateMatrixWorld();
-  const frozen = performance.now() < hitStopUntil;
   if (!HARNESS_FREEZE) {
-    if (running && !frozen) { stepCar(dt); updateStreaming(car.pos.x, car.pos.y); }
-    if (LIFE) { LIFE.stepTraffic(dt); LIFE.stepPeds(dt, now / 1000); LIFE.stepDust(dt, now / 1000); }
-    propT += dt; if (propT > 0.4) { propT = 0; updatePropLod(car.pos.x, car.pos.y); }
-    stepDebris(dt);
-    stepFlash();
-    updateAudio(dt);
-    MISSIONS.update(dt);
-    stepCamera(dt);
+    simAcc += dt;
+    let steps = 0;
+    while (simAcc >= FIXED_DT && steps < 5) { simulate(FIXED_DT, now); simAcc -= FIXED_DT; steps++; }
+    if (steps === 5) simAcc = 0;            // dropped frames: do not queue a backlog
   }
   if (HUD) HUD.stepHud(dt);
   renderer.render(scene, camera);

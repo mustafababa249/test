@@ -183,3 +183,48 @@ Fixes shipped: `need()` records every missing selector by name; `wire()` no-ops 
 **Sequential dependencies:** traffic and pedestrians need the vehicle/physics API frozen; missions need UI and vehicle stable; world LOD changes must land before performance gates are meaningful.
 
 **One writer per file area.** The three areas that can start in parallel the day after the split are world/buildings, audio, and UI/controls — they touch disjoint files.
+
+## Vehicle API (frozen)
+
+Other modules read the car through these and never write it. Nothing here changes the
+car's feel: they are reads plus the two calls the game already made.
+
+**State, read through `carState()`** (the live object; treat every field as read-only):
+
+| Field | Meaning | Units |
+|---|---|---|
+| `pos.x`, `pos.y` | world position, `y` is the map's north-south axis | metres |
+| `heading` | facing, `sin` is x and `cos` is y | radians |
+| `v` | forward speed, negative in reverse | m/s |
+| `lat` | sideways speed | m/s |
+| `speedKmh` | `abs(v) * 3.6`, already published for the HUD | km/h |
+| `slipAngle` | how far the tyres are past gripping, 0 = gripping | — |
+| `yawRate` | turning rate the physics produced this step | rad/s |
+| `trauma` | camera shake debt, decays on its own | 0..1 |
+| `roll`, `pitch` | body lean, already applied to the mesh | radians |
+
+**Calls**
+
+| Call | Gives you | Notes |
+|---|---|---|
+| `pose()` | `{ x, z, heading }` | one allocation-free-enough snapshot for per-frame readers |
+| `speed()` | `{ v, kmh, lateral, slip, yawRate }` | the shape street life needs to react to the player |
+| `isBlocked(x, z, r)` | `true` if a building or wall occupies that circle | `r` defaults to the car's 1.45 m |
+| `setVehicle(kind)` | switches the model and resets speed | `kind` is a key of `VEHICLES` |
+| `VEHICLES[kind].name` | the Arabic name shown in the menu and HUD | read-only data |
+| `collide(x, z, r)`, `inWater(x, z)` | world queries against tiles | same functions `isBlocked` uses |
+| `obstacles` | the live array street life fills with traffic circles `{x, z, r}` | replace its contents each frame; do not keep a reference across frames |
+| `collideDynamic(x, z, r)` | `true` if a building **or a registered traffic car** is in that circle | this is what `stepCar` uses, so the player can hit traffic |
+
+**Traffic is solid to the player.** Street life owns the traffic cars and writes their
+positions into `obstacles` every frame; `stepCar` tests `collideDynamic`, so a car in
+the list stops the player and fires the normal impact reaction. The camera still uses
+the static `collide`, so a passing car never pushes the camera.
+
+**Rules**
+
+- Read the car; never write it. Writing `S.car` from another module is how two writers
+  appear where the code assumes one.
+- `stepCar(dt)` is the only thing that advances the car, and only the frame loop calls it.
+- Changing the feel is a separate job from changing this API. A feel change needs a
+  before/after number from `tools/qa/measure-impact.js` and `measure-camera.js`.
