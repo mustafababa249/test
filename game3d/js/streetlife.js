@@ -1,257 +1,999 @@
 import * as THREE from '../vendor/three.module.js';
-import { partsGeo, P_BOX, P_CYL } from './geometry.js';
-import { sedanParts } from './vehicleparts.js';
+import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js';
+import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js';
 import { softDot } from './textures.js';
 
-// Street life: traffic, people and dust. One InstancedMesh per kind, so the whole
-// moving street costs a handful of draw calls. Installed when the player presses start.
+// Street life: traffic, people and dust.
+//
+// Every moving thing is one InstancedMesh per kind, so the whole street is a handful
+// of draw calls no matter how many bodies are on it. Instances are packed to the front
+// of each buffer every frame and the mesh count is set to the packed length, so a car
+// beyond the visible ring costs nothing at all — not a draw call, not a triangle.
+//
+// Traffic drives a road network built from the same OSM polylines the tiles draw:
+// edges, continuations through junctions, and a yield rule per junction. Cars keep a
+// lane, follow the car in front, brake for the player, and pick a route at the end of
+// every edge instead of teleporting back to the start of it.
+//
+// Sourced detail for the minibus (see the street-life notes, Jan 2027): the route
+// colour is a sticker on the front and rear glass — blue for Bahri, green for Omdurman,
+// yellow for Khartoum — and the body colour is not documented, so the bodies stay white
+// or silver and the colour lives on the glass.
+
 export function installStreetlife(S) {
   const { scene, car, camera, tiles, DRIVABLE, WIDTHS } = S;
 
-const TRAFFIC_N = 20;
-const trafficCars = [];
-let trafficMesh = null;
-const _tm = new THREE.Matrix4(), _tq = new THREE.Quaternion(), _te = new THREE.Euler();
-const _tp = new THREE.Vector3(), _tsc = new THREE.Vector3(1, 1, 1);
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-function initTraffic() {
-  const geo = partsGeo(sedanParts(0xd8d2c6, false));
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const m = new THREE.InstancedMesh(geo, mat, TRAFFIC_N);
-  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  m.frustumCulled = false;
-  m.castShadow = true;
-  const cols = [0xe8e2d4, 0x9a3b32, 0x2f4c6a, 0xd8c9a0, 0x3f4a3f, 0x8c8f92, 0xb0762f];
-  for (let i = 0; i < TRAFFIC_N; i++) {
-    m.setColorAt(i, new THREE.Color(cols[i % cols.length]));
-    trafficCars.push({ lane: null, s: 0, total: 0, dir: 1, speed: 7 + (i % 6), off: 2.3 + (i % 3) * 0.5 });
+  // ================================================================ road network
+  // Edges are the tile polylines. A continuation is "where can a car that reaches this
+  // end of this edge keep driving", found by proximity plus heading, so a way that OSM
+  // never joined to its neighbour still connects on the ground.
+  const NET = { key: '', edges: [], juncs: [], segGrid: new Map(), jGrid: new Map(), buildMs: 0 };
+  const CELL = 48, JCELL = 96;
+
+  function segProj(ax, az, bx, bz, x, z) {
+    const dx = bx - ax, dz = bz - az;
+    const L2 = dx * dx + dz * dz;
+    let t = L2 > 1e-9 ? ((x - ax) * dx + (z - az) * dz) / L2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const px = ax + dx * t, pz = az + dz * t;
+    return { d: Math.hypot(px - x, pz - z), t, px, pz };
   }
-  if (m.instanceColor) m.instanceColor.needsUpdate = true;
-  trafficMesh = m;
-  scene.add(m);
-}
 
-function laneTotal(p) {
-  let t = 0;
-  for (let i = 0; i < p.length - 1; i++) t += Math.hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]);
-  return t;
-}
+  function gridQuery(map, x, z, cell, rad) {
+    const out = [];
+    const i0 = Math.floor((x - rad) / cell), i1 = Math.floor((x + rad) / cell);
+    const j0 = Math.floor((z - rad) / cell), j1 = Math.floor((z + rad) / cell);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const a = map.get(i + ',' + j);
+      if (a) for (let k = 0; k < a.length; k++) out.push(a[k]);
+    }
+    return out;
+  }
 
-function pickLane(cx, cz) {
-  // prefer the street the player is actually on: near, and pointing the same way
-  const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
-  let best = null, bestScore = -1e9;
-  for (const t of tiles.values()) {
-    for (const e of t.all) {
-      if (!DRIVABLE.has(e.c) || e.p.length < 3) continue;
-      let bd = 1e9, bdx = 0, bdz = 0;
-      for (let i = 0; i < e.p.length - 1; i++) {
-        const ax = e.p[i][0], az = e.p[i][1], bx = e.p[i + 1][0], bz = e.p[i + 1][1];
-        const d = Math.hypot((ax + bx) / 2 - cx, (az + bz) / 2 - cz);
-        if (d < bd) { bd = d; const L = Math.hypot(bx - ax, bz - az) || 1; bdx = (bx - ax) / L; bdz = (bz - az) / L; }
+  function edgePoint(E, s) {
+    const p = E.p, cum = E.cum;
+    const n = p.length - 1;
+    if (s <= 0) s = 0; else if (s >= E.len) s = E.len;
+    let lo = 0, hi = n;
+    while (lo + 1 < hi) { const m = (lo + hi) >> 1; if (cum[m] <= s) lo = m; else hi = m; }
+    const L = (cum[lo + 1] - cum[lo]) || 1;
+    const f = clamp((s - cum[lo]) / L, 0, 1);
+    const ax = p[lo][0], az = p[lo][1], bx = p[lo + 1][0], bz = p[lo + 1][1];
+    return { x: ax + (bx - ax) * f, z: az + (bz - az) * f, dx: (bx - ax) / L, dz: (bz - az) / L };
+  }
+
+  function buildNetwork() {
+    const key = [...tiles.keys()].sort().join(',');
+    if (key === NET.key) return false;
+    const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    NET.key = key;
+    const edges = [];
+    for (const t of tiles.values()) {
+      if (!t.all) continue;
+      for (const e of t.all) {
+        if (!DRIVABLE.has(e.c) || !e.p || e.p.length < 2) continue;
+        const p = e.p, cum = [0];
+        let len = 0;
+        for (let i = 0; i < p.length - 1; i++) {
+          len += Math.hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]);
+          cum.push(len);
+        }
+        if (len < 14) continue;
+        edges.push({ p, cum, len, c: e.c, w: WIDTHS[e.c] || 7, cont: [[], []], endJ: [null, null], midJ: [] });
       }
-      if (bd > 150) continue;
-      const score = Math.abs(bdx * fx + bdz * fz) * 2 - bd / 120;
-      if (score > bestScore) { bestScore = score; best = e; }
     }
-  }
-  return best;
-}
+    NET.edges = edges;
 
-function lanePoint(p, s) {
-  let acc = 0;
-  for (let i = 0; i < p.length - 1; i++) {
-    const ax = p[i][0], az = p[i][1], bx = p[i + 1][0], bz = p[i + 1][1];
-    const L = Math.hypot(bx - ax, bz - az) || 1;
-    if (s <= acc + L) {
-      const f = (s - acc) / L;
-      return { x: ax + (bx - ax) * f, z: az + (bz - az) * f, dx: (bx - ax) / L, dz: (bz - az) / L };
+    // segment index, so a continuation search only looks at the road next door
+    const segGrid = new Map();
+    for (let ei = 0; ei < edges.length; ei++) {
+      const p = edges[ei].p;
+      for (let i = 0; i < p.length - 1; i++) {
+        const it = { e: ei, i };
+        const x0 = Math.min(p[i][0], p[i + 1][0]), x1 = Math.max(p[i][0], p[i + 1][0]);
+        const z0 = Math.min(p[i][1], p[i + 1][1]), z1 = Math.max(p[i][1], p[i + 1][1]);
+        for (let gx = Math.floor((x0 - 8) / CELL); gx <= Math.floor((x1 + 8) / CELL); gx++)
+          for (let gz = Math.floor((z0 - 8) / CELL); gz <= Math.floor((z1 + 8) / CELL); gz++) {
+            const k = gx + ',' + gz;
+            let a = segGrid.get(k);
+            if (!a) segGrid.set(k, a = []);
+            a.push(it);
+          }
+      }
     }
-    acc += L;
-  }
-  const n = p.length - 1;
-  const ax = p[n - 1][0], az = p[n - 1][1], bx = p[n][0], bz = p[n][1];
-  const L = Math.hypot(bx - ax, bz - az) || 1;
-  return { x: bx, z: bz, dx: (bx - ax) / L, dz: (bz - az) / L };
-}
+    NET.segGrid = segGrid;
 
-function stepTraffic(dt) {
-  if (!trafficMesh) return;
-  const cx = car.pos.x, cz = car.pos.y;
-  for (let i = 0; i < trafficCars.length; i++) {
-    const tc = trafficCars[i];
-    if (!tc.lane) {
-      tc.lane = pickLane(cx, cz);
-      if (!tc.lane) { _tm.makeScale(0, 0, 0); trafficMesh.setMatrixAt(i, _tm); continue; }
-      tc.total = laneTotal(tc.lane.p);
-      tc.s = Math.random() * tc.total;
-      tc.dir = Math.random() < 0.5 ? 1 : -1;
+    // continuations at both ends of every edge
+    const JOIN = 5.0;
+    for (let ei = 0; ei < edges.length; ei++) {
+      const E = edges[ei], p = E.p, n = p.length - 1;
+      for (let end = 0; end < 2; end++) {
+        const ax = end ? p[n][0] : p[0][0], az = end ? p[n][1] : p[0][1];
+        let fx, fz;
+        if (end) { fx = p[n][0] - p[n - 1][0]; fz = p[n][1] - p[n - 1][1]; }
+        else { fx = p[0][0] - p[1][0]; fz = p[0][1] - p[1][1]; }
+        const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl;
+        const seen = new Set(), cands = [];
+        for (const it of gridQuery(segGrid, ax, az, CELL, JOIN + 2)) {
+          if (it.e === ei) continue;
+          const T = edges[it.e];
+          const q = segProj(T.p[it.i][0], T.p[it.i][1], T.p[it.i + 1][0], T.p[it.i + 1][1], ax, az);
+          if (q.d > JOIN) continue;
+          let tx = T.p[it.i + 1][0] - T.p[it.i][0], tz = T.p[it.i + 1][1] - T.p[it.i][1];
+          const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+          const dir = (tx * fx + tz * fz) >= 0 ? 1 : -1;
+          const straight = (tx * dir) * fx + (tz * dir) * fz;
+          if (straight < -0.25) continue;                    // no U-turn into oncoming
+          const s = T.cum[it.i] + q.t * (T.cum[it.i + 1] - T.cum[it.i]);
+          const sig = it.e + ':' + dir;
+          if (seen.has(sig)) continue;
+          seen.add(sig);
+          cands.push({ e: it.e, s, dir, straight, d: q.d });
+        }
+        cands.sort((a, b) => (b.straight - b.d * 0.08) - (a.straight - a.d * 0.08));
+        E.cont[end] = cands.slice(0, 3);
+      }
     }
-    tc.s += tc.speed * tc.dir * dt;
-    if (tc.s > tc.total) tc.s = 0;
-    else if (tc.s < 0) tc.s = tc.total;
-    const pt = lanePoint(tc.lane.p, tc.s);
-    const dx = pt.dx * tc.dir, dz = pt.dz * tc.dir;
-    const px = pt.x - dz * tc.off, pz = pt.z + dx * tc.off;   // keep right
-    if (Math.hypot(px - cx, pz - cz) < 9) { _tm.makeScale(0, 0, 0); trafficMesh.setMatrixAt(i, _tm); continue; }
-    _te.set(0, Math.atan2(dx, dz), 0);
-    _tq.setFromEuler(_te);
-    _tp.set(px, 0, pz);
-    _tm.compose(_tp, _tq, _tsc);
-    trafficMesh.setMatrixAt(i, _tm);
+
+    // junctions: edge ends that meet, plus places where two edges cross mid-way
+    const ends = [];
+    for (let ei = 0; ei < edges.length; ei++) {
+      const E = edges[ei], p = E.p, n = p.length - 1;
+      ends.push({ e: ei, end: 0, x: p[0][0], z: p[0][1], w: E.w });
+      ends.push({ e: ei, end: 1, x: p[n][0], z: p[n][1], w: E.w });
+    }
+    const parent = ends.map((_, i) => i);
+    const find = (a) => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+    const union = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[b] = a; };
+    const eg = new Map();
+    for (let i = 0; i < ends.length; i++) {
+      const k = Math.floor(ends[i].x / 9) + ',' + Math.floor(ends[i].z / 9);
+      let a = eg.get(k); if (!a) eg.set(k, a = []); a.push(i);
+    }
+    for (const a of eg.values()) {
+      for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) {
+        const p = ends[a[i]], q = ends[a[j]];
+        if (Math.hypot(p.x - q.x, p.z - q.z) <= 7.5) union(a[i], a[j]);
+      }
+    }
+    const clusters = new Map();
+    for (let i = 0; i < ends.length; i++) {
+      const r = find(i);
+      let c = clusters.get(r);
+      if (!c) clusters.set(r, c = { x: 0, z: 0, n: 0, w: 0, ends: [] });
+      c.x += ends[i].x; c.z += ends[i].z; c.n++; c.w = Math.max(c.w, ends[i].w);
+      c.ends.push(ends[i]);
+    }
+    const juncs = [];
+    for (const c of clusters.values()) {
+      if (c.n < 2) continue;
+      const J = { id: juncs.length, x: c.x / c.n, z: c.z / c.n, r: c.w / 2 + 3.2, occ: -1, occT: 0, claim: -1, claimT: 0, mid: false };
+      juncs.push(J);
+      for (const e of c.ends) edges[e.e].endJ[e.end] = J;
+    }
+
+    // mid-edge crossings: two edges that cross without sharing a node
+    for (let ei = 0; ei < edges.length; ei++) {
+      const A = edges[ei];
+      for (let i = 0; i < A.p.length - 1; i++) {
+        const ax = A.p[i][0], az = A.p[i][1], bx = A.p[i + 1][0], bz = A.p[i + 1][1];
+        const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+        for (const it of gridQuery(segGrid, mx, mz, CELL, CELL)) {
+          if (it.e <= ei) continue;
+          const B = edges[it.e];
+          const cx = B.p[it.i][0], cz = B.p[it.i][1], dx = B.p[it.i + 1][0], dz = B.p[it.i + 1][1];
+          const r1x = bx - ax, r1z = bz - az, r2x = dx - cx, r2z = dz - cz;
+          const den = r1x * r2z - r1z * r2x;
+          if (Math.abs(den) < 1e-6) continue;
+          const t = ((cx - ax) * r2z - (cz - az) * r2x) / den;
+          const u = ((cx - ax) * r1z - (cz - az) * r1x) / den;
+          if (t < 0.02 || t > 0.98 || u < 0.02 || u > 0.98) continue;
+          const jx = ax + r1x * t, jz = az + r1z * t;
+          let dup = null;
+          for (const J of juncs) if (Math.hypot(J.x - jx, J.z - jz) < 9) { dup = J; break; }
+          const J = dup || { id: juncs.length, x: jx, z: jz, r: Math.max(A.w, B.w) / 2 + 3.0, occ: -1, occT: 0, claim: -1, claimT: 0, mid: true };
+          if (!dup) juncs.push(J);
+          const sa = A.cum[i] + t * (A.cum[i + 1] - A.cum[i]);
+          const sb = B.cum[it.i] + u * (B.cum[it.i + 1] - B.cum[it.i]);
+          if (!A.midJ.some((m) => m.J === J)) A.midJ.push({ s: sa, J });
+          if (!B.midJ.some((m) => m.J === J)) B.midJ.push({ s: sb, J });
+        }
+      }
+    }
+    for (const E of edges) E.midJ.sort((a, b) => a.s - b.s);
+
+    const jGrid = new Map();
+    for (const J of juncs) {
+      const k = Math.floor(J.x / JCELL) + ',' + Math.floor(J.z / JCELL);
+      let a = jGrid.get(k); if (!a) jGrid.set(k, a = []); a.push(J);
+    }
+    NET.juncs = juncs;
+    NET.jGrid = jGrid;
+    NET.buildMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0);
+    return true;
   }
-  trafficMesh.instanceMatrix.needsUpdate = true;
-}
 
-
-// People on the pavements: same trick as the traffic, one InstancedMesh for all of them.
-const PED_N = 26;
-const peds = [];
-let pedMesh = null;
-
-function pedParts() {
-  const shirt = 0xffffff;
-  return [
-    P_BOX(0.40, 0.62, 0.24, shirt, 0, 1.16, 0),          // torso (tinted per instance)
-    P_BOX(0.30, 0.46, 0.22, 0x4a5568, 0, 0.62, 0),        // lower body
-    P_BOX(0.13, 0.50, 0.15, 0x3a3f47, -0.11, 0.26, 0),    // legs
-    P_BOX(0.13, 0.50, 0.15, 0x3a3f47, 0.11, 0.26, 0),
-    P_CYL(0.11, 0.11, 0.11, 6, 0x8a6a4e, 0, 1.56, 0),     // head
-    P_BOX(0.08, 0.44, 0.10, shirt, -0.24, 1.16, 0),       // arms
-    P_BOX(0.08, 0.44, 0.10, shirt, 0.24, 1.16, 0),
+  // ================================================================ traffic pool
+  const cars = [];
+  const KINDS = [
+    { id: 'sedan', n: 15, half: 2.05, accel: 2.6, brake: 7.0, vmax: 1.0 },
+    { id: 'minibus', n: 7, half: 3.20, accel: 1.9, brake: 6.0, vmax: 0.92 },
+    { id: 'pickup', n: 6, half: 2.20, accel: 2.4, brake: 6.8, vmax: 1.02 },
   ];
-}
+  const KIND_BY_ID = {};
+  for (const k of KINDS) KIND_BY_ID[k.id] = k;
+  const TRAFFIC_N = KINDS.reduce((a, k) => a + k.n, 0);
 
-function initPeds() {
-  const geo = partsGeo(pedParts());
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const m = new THREE.InstancedMesh(geo, mat, PED_N);
-  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  m.frustumCulled = false;
-  const cols = [0xe6e0d4, 0x9fb6c8, 0xb5524a, 0x5f7a63, 0xd9c27a, 0x8a6fa0, 0x4a6a8a];
-  for (let i = 0; i < PED_N; i++) {
-    m.setColorAt(i, new THREE.Color(cols[i % cols.length]));
-    peds.push({ lane: null, s: 0, total: 0, dir: 1, speed: 0.9 + (i % 4) * 0.22, off: 0, side: i % 2 ? 1 : -1, ph: i * 1.7 });
+  const VISIBLE_M = 165;      // beyond this a car is not drawn at all
+  const RESEAT_M = 235;       // beyond this it is put back into the street around the player
+
+  const _tm = new THREE.Matrix4(), _tq = new THREE.Quaternion(), _te = new THREE.Euler();
+  const _tp = new THREE.Vector3(), _tsc = new THREE.Vector3(1, 1, 1);
+  const _col = new THREE.Color();
+
+  const CLASS_V = {
+    motorway: 16, trunk: 15, primary: 13.5, secondary: 11.5, tertiary: 10,
+    residential: 8.2, service: 5.4, other: 7,
+  };
+
+  // minibus: 15-25 riders, so a 6.4 m box on a light chassis. Body white or silver;
+  // the route colour is on the glass, never on the paint.
+  function minibusParts(body) {
+    return [
+      P_BOX(2.00, 0.95, 6.40, body, 0, 0.66, 0),
+      P_BOX(2.04, 0.90, 6.10, body, 0, 1.58, -0.10),
+      P_BOX(1.99, 0.56, 5.70, GLASS, 0, 1.62, -0.10),
+      P_BOX(1.86, 0.72, 0.06, GLASS, 0, 1.60, 3.03),
+      P_BOX(1.90, 0.60, 0.06, GLASS, 0, 1.62, -3.20),
+      P_BOX(2.02, 0.10, 6.20, body, 0, 2.14, -0.10),
+      P_BOX(1.90, 0.14, 6.00, 0xd9d5cc, 0, 2.24, -0.10),
+      P_BOX(2.06, 0.12, 6.30, CHROME, 0, 1.02, 0),
+      P_BOX(2.02, 0.16, 0.14, CHROME, 0, 0.44, 3.14),
+      P_BOX(2.02, 0.16, 0.14, CHROME, 0, 0.44, -3.22),
+      P_BOX(0.24, 0.14, 0.06, LAMPC, -0.70, 0.78, 3.16),
+      P_BOX(0.24, 0.14, 0.06, LAMPC, 0.70, 0.78, 3.16),
+      P_BOX(0.20, 0.12, 0.06, 0xcc3322, -0.70, 0.84, -3.24),
+      P_BOX(0.20, 0.12, 0.06, 0xcc3322, 0.70, 0.84, -3.24),
+      P_BOX(0.05, 1.34, 0.92, DARKP, 1.02, 1.08, 0.62),
+      ...wheel(0.40, 0.24, body, -0.90, 2.10),
+      ...wheel(0.40, 0.24, body, 0.90, 2.10),
+      ...wheel(0.40, 0.24, body, -0.90, -2.10),
+      ...wheel(0.40, 0.24, body, 0.90, -2.10),
+    ];
   }
-  if (m.instanceColor) m.instanceColor.needsUpdate = true;
-  pedMesh = m;
-  scene.add(m);
-}
+  // the route sticker: front and rear glass, white so the instance colour is the colour
+  function stickerParts() {
+    return [
+      P_BOX(0.92, 0.30, 0.02, 0xffffff, 0, 1.62, -3.235),
+      P_BOX(0.92, 0.30, 0.02, 0xffffff, 0, 1.60, 3.075),
+    ];
+  }
 
-function stepPeds(dt, tNow) {
-  if (!pedMesh) return;
-  const cx = car.pos.x, cz = car.pos.y;
-  for (let i = 0; i < peds.length; i++) {
-    const pd = peds[i];
-    if (!pd.lane) {
-      const lane = pickLane(cx, cz);
-      if (!lane) { _tm.makeScale(0, 0, 0); pedMesh.setMatrixAt(i, _tm); continue; }
-      pd.lane = lane;
-      pd.total = laneTotal(lane.p);
-      pd.s = Math.random() * pd.total;
-      pd.dir = Math.random() < 0.5 ? 1 : -1;
-      pd.off = (WIDTHS[lane.c] || 7) / 2 + 1.6;
+  const meshes = { sedan: null, minibus: null, pickup: null };
+  let stickerMesh = null;
+  const kindCars = { sedan: [], minibus: [], pickup: [] };
+
+  const SEDAN_COLS = [0xe8e2d4, 0x9a3b32, 0x2f4c6a, 0xd8c9a0, 0x3f4a3f, 0x8c8f92, 0xb0762f, 0x6a4a3a];
+  const BUS_COLS = [0xf2efe6, 0xe6e3da, 0xdcd9d0];          // white / silver, colour is on the glass
+  const PICK_COLS = [0xdedad0, 0x8a6a45, 0x3a4a5a, 0xa8a49a];
+  // route colours per locality, documented: blue Bahri, green Omdurman, yellow Khartoum
+  const ROUTE_COLS = [0x2f6fd0, 0x2f8a4a, 0xe0b420];
+
+  function initTraffic() {
+    buildNetwork();
+    for (const k of KINDS) {
+      let geo;
+      if (k.id === 'sedan') geo = partsGeo(sedanParts(0xffffff, false));
+      else if (k.id === 'minibus') geo = partsGeo(minibusParts(0xffffff));
+      else geo = partsGeo(pickupParts(0xffffff));
+      const m = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }), k.n);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.frustumCulled = false;
+      m.castShadow = true;
+      m.count = 0;
+      m.name = 'traffic-' + k.id;
+      scene.add(m);
+      meshes[k.id] = m;
     }
-    pd.s += pd.speed * pd.dir * dt;
-    if (pd.s > pd.total) pd.s = 0;
-    else if (pd.s < 0) pd.s = pd.total;
-    const pt = lanePoint(pd.lane.p, pd.s);
-    const dx = pt.dx * pd.dir, dz = pt.dz * pd.dir;
-    const px = pt.x - dz * pd.off * pd.side, pz = pt.z + dx * pd.off * pd.side;
-    if (Math.hypot(px - cx, pz - cz) < 6) { _tm.makeScale(0, 0, 0); pedMesh.setMatrixAt(i, _tm); continue; }
-    const bob = Math.abs(Math.sin(tNow * 3.1 + pd.ph)) * 0.06;
-    _te.set(0, Math.atan2(dx, dz), 0);
-    _tq.setFromEuler(_te);
-    _tp.set(px, bob, pz);
-    _tm.compose(_tp, _tq, _tsc);
-    pedMesh.setMatrixAt(i, _tm);
+    const sg = new THREE.InstancedMesh(partsGeo(stickerParts()), new THREE.MeshLambertMaterial({ vertexColors: true }), KIND_BY_ID.minibus.n);
+    sg.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    sg.frustumCulled = false;
+    sg.count = 0;
+    sg.name = 'traffic-sticker';
+    scene.add(sg);
+    stickerMesh = sg;
+
+    let idx = 0;
+    for (const k of KINDS) {
+      for (let i = 0; i < k.n; i++) {
+        let color;
+        if (k.id === 'sedan') color = new THREE.Color(SEDAN_COLS[idx % SEDAN_COLS.length]);
+        else if (k.id === 'minibus') color = new THREE.Color(BUS_COLS[i % BUS_COLS.length]);
+        else color = new THREE.Color(PICK_COLS[i % PICK_COLS.length]);
+        const c = {
+          idx, kind: k.id, K: k, color,
+          route: k.id === 'minibus' ? new THREE.Color(ROUTE_COLS[i % ROUTE_COLS.length]) : null,
+          e: -1, s: 0, dir: 1, v: 0, vT: 0, base: 8, lane: 2.4, sw: 0, swT: 0, yaw: 0,
+          px: 0, pz: 0, fx: 0, fz: 1, rx: -1, rz: 0, vis: false,
+          hornT: -99, yieldT: 0, uturnT: 0, stuckT: 0, half: k.half,
+        };
+        cars.push(c);
+        kindCars[k.id].push(c);
+        idx++;
+      }
+    }
+    seatAll(true);
+    for (const k of KINDS) {
+      const arr = kindCars[k.id];
+      for (let i = 0; i < arr.length; i++) {
+        meshes[k.id].setColorAt(i, arr[i].color);
+      }
+      if (meshes[k.id].instanceColor) meshes[k.id].instanceColor.needsUpdate = true;
+    }
+    for (let i = 0; i < kindCars.minibus.length; i++) {
+      stickerMesh.setColorAt(i, kindCars.minibus[i].route);
+    }
+    if (stickerMesh.instanceColor) stickerMesh.instanceColor.needsUpdate = true;
   }
-  pedMesh.instanceMatrix.needsUpdate = true;
-}
 
+  // Put a car somewhere on the network around the player. `aheadOnly` prefers road in
+  // front of the player, so traffic arrives rather than only being overtaken.
+  function seat(c, aheadOnly) {
+    const E = NET.edges;
+    if (!E.length) { c.e = -1; return; }
+    const px = car.pos.x, pz = car.pos.y;
+    const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+    let best = null, bestS = 0, bestScore = -1e9;
+    // looser and looser: a free spot 40-165 m out first, then anywhere clear-ish
+    for (const [dmin, dmax, clear] of [[40, 165, 30], [25, 200, 16], [0, 240, 7]]) {
+      for (let tries = 0; tries < 40 && !best; tries++) {
+        const cand = E[(Math.random() * E.length) | 0];
+        for (let k = 0; k < 4; k++) {
+          const s = rand(0, cand.len);
+          const q = edgePoint(cand, s);
+          const dd = Math.hypot(q.x - px, q.z - pz);
+          if (dd < dmin || dd > dmax) continue;
+          if (crowded(q.x, q.z, clear)) continue;
+          const ahead = ((q.x - px) * fx + (q.z - pz) * fz) / (dd || 1);
+          const score = ahead * (aheadOnly ? 2.2 : 0.6) - Math.abs(dd - 95) / 90;
+          if (score > bestScore) { bestScore = score; best = cand; bestS = s; }
+          break;
+        }
+      }
+    }
+    if (!best) {
+      // nothing clear in the ring: take any free spot rather than stack a car on another
+      seatFallbacks++;
+      for (let k = 0; k < 30 && !best; k++) {
+        const cand = E[(Math.random() * E.length) | 0];
+        const s2 = rand(0, cand.len);
+        const q = edgePoint(cand, s2);
+        if (crowded(q.x, q.z, 12)) continue;
+        best = cand; bestS = s2;
+      }
+    }
+    if (!best) { c.e = -1; return; }
+    c.e = E.indexOf(best);
+    c.s = bestS;
+    c.dir = Math.random() < 0.5 ? 1 : -1;
+    c.v = (CLASS_V[best.c] || 7) * rand(0.5, 0.9);
+    c.vT = c.v;
+    c.base = (CLASS_V[best.c] || 7) * rand(0.86, 1.14);
+    const w = best.w;
+    c.lane = clamp(w * 0.29, 1.9, 3.2);
+    c.laneT = c.lane;
+    c.sw = 0; c.swT = 0;
+    c.uturnT = 0; c.stuckT = 0; c.waitJoin = 0;
+    updateCarPos(c);
+    c.yaw = Math.atan2(c.fx, c.fz);
+  }
 
-// ---------------------------------------------------------------- dust
-// Two instanced billboard pools: grit off the rear wheels, and a few motes in the
-// air. Two draw calls for the whole street.
-const PUFF_N = 18, MOTE_N = 22;
-const puffs = [], motes = [];
-let puffMesh = null, moteMesh = null, dustReady = false;
+  function crowded(x, z, rad) {
+    for (const o of cars) {
+      if (o.e < 0) continue;
+      if (Math.hypot(o.px - x, o.pz - z) < rad) return true;
+    }
+    return false;
+  }
 
+  function seatAll(initial) {
+    for (const c of cars) seat(c, !initial);
+  }
 
-function initDust() {
-  const tex = softDot();
-  const mk = (n, opacity, colour) => {
-    const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
-      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity, color: colour, fog: true }), n);
+  function updateCarPos(c) {
+    const E = NET.edges[c.e];
+    if (!E) { c.px = 1e9; c.pz = 1e9; return; }
+    c.lane += (c.laneT - c.lane) * 0.25;
+    const pt = edgePoint(E, c.s);
+    const dx = pt.dx * c.dir, dz = pt.dz * c.dir;
+    const off = c.lane + c.sw;
+    c.px = pt.x - dz * off;
+    c.pz = pt.z + dx * off;
+    c.fx = dx; c.fz = dz;
+    c.rx = -dz; c.rz = dx;
+    const want = Math.atan2(dx, dz);
+    if (c.yaw === 0 && c.v === 0) c.yaw = want;
+    let d = want - c.yaw;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    c.yaw += d * 0.35;
+  }
+
+  // where the road ahead bends: sample the edge, then the chosen continuation
+  function curveSpeed(c, look) {
+    const E = NET.edges[c.e];
+    if (!E) return 99;
+    const a = edgePoint(E, c.s);
+    const s2 = c.s + c.dir * look;
+    let b;
+    if (s2 < 0 || s2 > E.len) {
+      const list = E.cont[c.dir > 0 ? 1 : 0];
+      const k = list[0];
+      if (k) {
+        const T = NET.edges[k.e];
+        const over = Math.abs(s2) - E.len;
+        b = edgePoint(T, k.s + (k.dir > 0 ? over : -over));
+        const dot = (a.dx * c.dir) * (b.dx * k.dir) + (a.dz * c.dir) * (b.dz * k.dir);
+        if (dot < 0.75) return 5.5;
+        return 99;
+      }
+      return 8;
+    }
+    b = edgePoint(E, s2);
+    const dot = (a.dx * b.dx + a.dz * b.dz);
+    if (dot < 0.6) return 5.0;
+    if (dot < 0.85) return 7.5;
+    return 99;
+  }
+
+  function junctionAhead(c) {
+    const E = NET.edges[c.e];
+    if (!E) return null;
+    let best = null, bestD = 1e9;
+    for (const J of gridQuery(NET.jGrid, c.px, c.pz, JCELL, 60)) {
+      const dx = J.x - c.px, dz = J.z - c.pz;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 34 + J.r) continue;
+      if (dx * c.fx + dz * c.fz < -2) continue;          // behind me
+      const d = dist - J.r;
+      if (d < bestD) { bestD = d; best = J; }
+    }
+    return best ? { J: best, d: bestD } : null;
+  }
+
+  let clock = 0;
+
+  function stepTraffic(dt) {
+    if (!cars.length) return;
+    if (buildNetwork()) {
+      // the tile set changed under the cars: put every one of them back on the map
+      for (const c of cars) if (!NET.edges[c.e]) seat(c, false);
+    }
+    clock += dt;
+    const px = car.pos.x, pz = car.pos.y;
+
+    // the player's own motion, so a car can tell "in front of me" from "cutting me off"
+    const pvx = (px - playerPrev.x) / Math.max(dt, 1e-3);
+    const pvz = (pz - playerPrev.z) / Math.max(dt, 1e-3);
+    playerPrev.x = px; playerPrev.z = pz;
+    const playerSpeed = Math.hypot(pvx, pvz);
+
+    // junction occupancy for this frame, plus who holds the box
+    const near = gridQuery(NET.jGrid, px, pz, JCELL, 150);
+    for (const J of near) {
+      J.occ = -1;
+      if (J.claim >= 0 && clock - J.claimT > 6) J.claim = -1;      // stale claim
+    }
+    for (const c of cars) {
+      for (const J of near) {
+        if (J.occ < 0 && Math.hypot(c.px - J.x, c.pz - J.z) < J.r) { J.occ = c.idx; J.occT = clock; }
+        if (J.claim === c.idx && Math.hypot(c.px - J.x, c.pz - J.z) > J.r + 9) J.claim = -1;
+      }
+    }
+
+    for (const c of cars) {
+      if (c.e < 0) { seat(c, false); continue; }
+      const K = c.K;
+      let vT = c.base;
+
+      const cs = curveSpeed(c, 16);
+      if (cs < vT) vT = cs;
+
+      // ---- the car in front, in my own lane
+      let gap = 1e9, leadV = 0;
+      for (const o of cars) {
+        if (o === c || o.e < 0) continue;
+        const dx = o.px - c.px, dz = o.pz - c.pz;
+        const f = dx * c.fx + dz * c.fz;
+        if (f <= 0 || f > 46) continue;
+        const l = dx * c.rx + dz * c.rz;
+        if (Math.abs(l) > 2.2) continue;
+        const g = f - (c.half + o.half);
+        if (g < gap) { gap = g; leadV = o.v; }
+      }
+
+      // ---- the player: brake for him, horn at him, swerve round him
+      const pdx = px - c.px, pdz = pz - c.pz;
+      const pf = pdx * c.fx + pdz * c.fz;
+      const pl = pdx * c.rx + pdz * c.rz;
+      let playerGap = 1e9;
+      if (pf > -3 && pf < 34 && Math.abs(pl) < 3.1) {
+        playerGap = pf - (c.half + 2.2);
+        const along = pvx * c.fx + pvz * c.fz;
+        if (playerGap < gap) { gap = playerGap; leadV = Math.max(0, along); }
+        const closing = c.v - along;
+        if (playerGap < 15 && closing > 1.0 && c.v > 0.8) {
+          if (clock - c.hornT > 4.5 && hornBudget()) { c.hornT = clock; hornSound(clamp(1 - Math.hypot(pdx, pdz) / 40, 0.15, 1)); horns++; }
+        }
+        if (playerGap < 10 && closing > 2.2 && c.v > 2.2) {
+          // step aside: away from the side the player is on, if the carriageway allows
+          const want = pl >= 0 ? -1.75 : 1.75;
+          const lim = (NET.edges[c.e].w / 2) - 1.15;
+          const tgt = clamp(c.lane + want, -lim, lim) - c.lane;
+          if (Math.abs(tgt) > 0.15) { c.swT = tgt; swerves++; }
+        }
+      }
+      if (Math.abs(pf) > 18 || Math.abs(pl) > 6) c.swT = 0;
+      c.sw += (c.swT - c.sw) * Math.min(1, dt * 2.2);
+
+      if (gap < 1e8) {
+        const want = 5.5 + c.v * 0.42;
+        const free = gap - want;
+        let t1 = leadV + clamp(free * 0.85, -7, 3.5);
+        if (t1 < 0) t1 = 0;
+        const brakeCap = Math.sqrt(Math.max(0, 2 * 5.5 * Math.max(0, gap - 1.1)));
+        vT = Math.min(vT, t1, brakeCap);
+      }
+
+      // ---- junction: the car nearest the box goes, everyone else waits for it
+      const ja = junctionAhead(c);
+      if (ja) {
+        const J = ja.J;
+        const d0 = Math.hypot(c.px - J.x, c.pz - J.z);
+        let blocked = J.occ >= 0 && J.occ !== c.idx;
+        if (!blocked) {
+          for (const o of cars) {
+            if (o === c || o.e < 0) continue;
+            const od = Math.hypot(o.px - J.x, o.pz - J.z);
+            if (od > J.r + 8) continue;
+            if (od < d0 - 0.5 || (Math.abs(od - d0) <= 0.5 && o.idx < c.idx)) { blocked = true; break; }
+          }
+        }
+        if (blocked) {
+          c.yieldT += dt;
+          const stopLine = J.r + 1.8;
+          if (ja.d > stopLine) vT = Math.min(vT, Math.sqrt(Math.max(0, 2 * 4.2 * (ja.d - stopLine))));
+          else vT = Math.min(vT, 1.0);
+          if (c.yieldT > 8) vT = Math.min(vT, 3.0);                 // never deadlock
+        } else {
+          c.yieldT = 0;
+          vT = Math.min(vT, Math.max(3.4, c.base * 0.8));           // slow into the box
+        }
+      } else c.yieldT = 0;
+
+      if (c.uturnT > 0) { c.uturnT -= dt; vT = Math.min(vT, 2.2); }
+
+      // ---- integrate
+      const brake = K.brake * 1.25;
+      if (vT < c.v) c.v = Math.max(vT, c.v - brake * dt);
+      else c.v = Math.min(vT, c.v + K.accel * dt);
+      if (c.v < 0.02) c.v = 0;
+      const ds = c.v * dt;
+      c.s += ds * c.dir;
+
+      // ---- end of the edge: continue, or turn round at a dead end
+      const E = NET.edges[c.e];
+      if (c.dir > 0 && c.s >= E.len) {
+        const over = c.s - E.len;
+        const k = pickCont(c, E, 1);
+        if (k && (joinClear(c, k) || c.waitJoin > 2.5)) { c.e = k.e; c.s = k.s + (k.dir > 0 ? over : -over); c.dir = k.dir; c.waitJoin = 0; c.laneT = clamp(NET.edges[k.e].w * 0.29, 1.9, 3.2); }
+        else if (k) { c.s = E.len; c.v = 0; c.waitJoin += dt; }
+        else { c.dir = -1; c.s = E.len; c.v = Math.min(c.v, 2.0); c.uturnT = 1.1; }
+      } else if (c.dir < 0 && c.s <= 0) {
+        const over = -c.s;
+        const k = pickCont(c, E, 0);
+        if (k && (joinClear(c, k) || c.waitJoin > 2.5)) { c.e = k.e; c.s = k.s + (k.dir > 0 ? over : -over); c.dir = k.dir; c.waitJoin = 0; c.laneT = clamp(NET.edges[k.e].w * 0.29, 1.9, 3.2); }
+        else if (k) { c.s = 0; c.v = 0; c.waitJoin += dt; }
+        else { c.dir = 1; c.s = 0; c.v = Math.min(c.v, 2.0); c.uturnT = 1.1; }
+      }
+
+      updateCarPos(c);
+      const d2 = Math.hypot(c.px - px, c.pz - pz);
+      c.vis = d2 < VISIBLE_M;
+      if (d2 > RESEAT_M && !noReseat) seat(c, true);
+    }
+    drawTraffic();
+  }
+
+  // is the spot I would land on clear of the traffic already there?
+  function joinClear(c, k) {
+    const T = NET.edges[k.e];
+    if (!T) return false;
+    const q = edgePoint(T, k.s);
+    for (const o of cars) {
+      if (o === c || o.e < 0) continue;
+      const dx = o.px - q.x, dz = o.pz - q.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 9) continue;
+      if ((dx * q.dx + dz * q.dz) * k.dir > -3.0) return false;   // someone is at the join point
+    }
+    return true;
+  }
+
+  function pickCont(c, E, end) {
+    const list = E.cont[end];
+    if (!list.length) return null;
+    if (list.length === 1) return list[0];
+    const r = Math.random();
+    if (r < 0.62) return list[0];
+    if (r < 0.88) return list[1];
+    return list[2] || list[0];
+  }
+
+  const playerPrev = { x: car.pos.x, z: car.pos.y };
+
+  // ---- drawing: pack the visible cars to the front of each buffer
+  function drawTraffic() {
+    for (const k of KINDS) {
+      const m = meshes[k.id];
+      if (!m) continue;
+      const arr = kindCars[k.id];
+      let n = 0;
+      for (let i = 0; i < arr.length; i++) {
+        const c = arr[i];
+        if (!c.vis) continue;
+        _te.set(0, c.yaw, 0);
+        _tq.setFromEuler(_te);
+        _tp.set(c.px, 0, c.pz);
+        _tsc.set(1, 1, 1);
+        _tm.compose(_tp, _tq, _tsc);
+        m.setMatrixAt(n, _tm);
+        m.setColorAt(n, c.color);
+        n++;
+      }
+      m.count = n;
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+    if (stickerMesh) {
+      let n = 0;
+      for (const c of kindCars.minibus) {
+        if (!c.vis) continue;
+        _te.set(0, c.yaw, 0);
+        _tq.setFromEuler(_te);
+        _tp.set(c.px, 0, c.pz);
+        _tsc.set(1, 1, 1);
+        _tm.compose(_tp, _tq, _tsc);
+        stickerMesh.setMatrixAt(n, _tm);
+        stickerMesh.setColorAt(n, c.route);
+        n++;
+      }
+      stickerMesh.count = n;
+      stickerMesh.instanceMatrix.needsUpdate = true;
+      if (stickerMesh.instanceColor) stickerMesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  // ================================================================ horn
+  // A two-tone horn, made here because the engine/tyre audio belongs to js/audio.js.
+  // One context, created on the first horn after the player pressed start.
+  let actx = null, lastHorn = -99;
+  function hornBudget() {
+    if (clock - lastHorn < 0.9) return false;
+    lastHorn = clock;
+    return true;
+  }
+  function hornSound(vol) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!actx) actx = new AC();
+      if (actx.state === 'suspended') actx.resume();
+      const t = actx.currentTime;
+      const g = actx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.075 * vol, t + 0.02);
+      g.gain.setValueAtTime(0.075 * vol, t + 0.22);
+      g.gain.linearRampToValueAtTime(0, t + 0.34);
+      g.connect(actx.destination);
+      for (const f of [415, 523]) {
+        const o = actx.createOscillator();
+        o.type = 'square';
+        o.frequency.setValueAtTime(f, t);
+        o.connect(g);
+        o.start(t);
+        o.stop(t + 0.36);
+      }
+    } catch (e) { /* audio is a bonus, never a failure */ }
+  }
+
+  // ================================================================ pedestrians
+  const PED_N = 30;
+  const peds = [];
+  let pedMesh = null;
+
+  function pedParts() {
+    const shirt = 0xffffff;
+    return [
+      P_BOX(0.40, 0.62, 0.24, shirt, 0, 1.16, 0),
+      P_BOX(0.30, 0.46, 0.22, 0x4a5568, 0, 0.62, 0),
+      P_BOX(0.13, 0.50, 0.15, 0x3a3f47, -0.11, 0.26, 0),
+      P_BOX(0.13, 0.50, 0.15, 0x3a3f47, 0.11, 0.26, 0),
+      P_CYL(0.11, 0.11, 0.11, 6, 0x8a6a4e, 0, 1.56, 0),
+      P_BOX(0.08, 0.44, 0.10, shirt, -0.24, 1.16, 0),
+      P_BOX(0.08, 0.44, 0.10, shirt, 0.24, 1.16, 0),
+    ];
+  }
+
+  function initPeds() {
+    const geo = partsGeo(pedParts());
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const m = new THREE.InstancedMesh(geo, mat, PED_N);
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     m.frustumCulled = false;
+    m.count = 0;
+    m.name = 'street-peds';
+    const cols = [0xe6e0d4, 0x9fb6c8, 0xb5524a, 0x5f7a63, 0xd9c27a, 0x8a6fa0, 0x4a6a8a];
+    for (let i = 0; i < PED_N; i++) {
+      m.setColorAt(i, new THREE.Color(cols[i % cols.length]));
+      peds.push({
+        lane: -1, s: 0, total: 0, dir: 1, speed: 0.9 + (i % 4) * 0.22,
+        off0: 0, off: 0, fear: 0, side: i % 2 ? 1 : -1, ph: i * 1.7, vis: false, px: 0, pz: 0,
+      });
+    }
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    pedMesh = m;
     scene.add(m);
-    return m;
-  };
-  puffMesh = mk(PUFF_N, 0.27, 0xd9c9ac);
-  moteMesh = mk(MOTE_N, 0.13, 0xe6d6b8);
-  for (let i = 0; i < PUFF_N; i++) { puffs.push({ life: 0 }); _tm.makeScale(0, 0, 0); puffMesh.setMatrixAt(i, _tm); }
-  for (let i = 0; i < MOTE_N; i++) {
-    motes.push({ x: 0, y: 0, z: 0, s: 0, ph: Math.random() * 6.28 });
+    seatPeds(true);
   }
-  dustReady = true;
-}
 
-function stepDust(dt, tNow) {
-  if (!dustReady) return;
-  const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
-  const sp = Math.abs(car.v);
-  const q = camera.quaternion;
-  // spawn off the rear wheels when the car is actually moving
-  for (let i = 0; i < PUFF_N; i++) {
-    const pf = puffs[i];
-    if (pf.life <= 0) {
-      if (sp > 4.5 && Math.random() < Math.min(0.5, sp / 40)) {
-        const side = Math.random() < 0.5 ? -0.62 : 0.62;
-        pf.x = car.pos.x - fx * 0.7 - fz * side;
-        pf.z = car.pos.y - fz * 0.7 + fx * side;
-        pf.y = 0.12;
-        pf.vx = -fx * sp * 0.25 + (Math.random() - 0.5) * 0.6;
-        pf.vz = -fz * sp * 0.25 + (Math.random() - 0.5) * 0.6;
-        pf.vy = 0.35 + Math.random() * 0.4;
-        pf.life = 0.9 + Math.random() * 0.5;
-        pf.age = 0;
+  function seatPeds(initial) {
+    const E = NET.edges;
+    if (!E.length) return;
+    const px = car.pos.x, pz = car.pos.y;
+    for (const pd of peds) {
+      let best = null, bd = 1e9;
+      for (let t = 0; t < 22; t++) {
+        const cand = E[(Math.random() * E.length) | 0];
+        if (WIDTHS[cand.c] === undefined) continue;
+        const mid = edgePoint(cand, cand.len * 0.5);
+        const d = Math.hypot(mid.x - px, mid.z - pz);
+        if (d < 25 || d > 140) continue;
+        if (d < bd) { bd = d; best = cand; }
+      }
+      if (!best) best = E[(Math.random() * E.length) | 0];
+      pd.lane = NET.edges.indexOf(best);
+      pd.total = best.len;
+      pd.s = rand(0, best.len);
+      pd.dir = Math.random() < 0.5 ? 1 : -1;
+      pd.off0 = (best.w / 2) + rand(0.85, 1.25);
+      pd.off = pd.off0;
+      pd.fear = 0;
+      if (initial) pd.vis = true;
+    }
+  }
+
+  function stepPeds(dt, tNow) {
+    if (!pedMesh) return;
+    const px = car.pos.x, pz = car.pos.y;
+    const pfx = Math.sin(car.heading), pfz = Math.cos(car.heading);
+    const pSpeed = Math.abs(car.v);
+    for (const pd of peds) {
+      if (pd.lane < 0) { pd.vis = false; continue; }
+      const E = NET.edges[pd.lane];
+      if (!E) { pd.lane = -1; continue; }
+      pd.s += pd.speed * pd.dir * dt;
+      if (pd.s > E.len) pd.s = 0;
+      else if (pd.s < 0) pd.s = E.len;
+      const pt = edgePoint(E, pd.s);
+      const dx = pt.dx * pd.dir, dz = pt.dz * pd.dir;
+      let px2 = pt.x - dz * pd.off * pd.side;
+      let pz2 = pt.z + dx * pd.off * pd.side;
+
+      // a vehicle coming at the pavement: step back from the kerb, do not stand there
+      let scared = 0;
+      const vdx = px2 - px, vdz = pz2 - pz;
+      const vd = Math.hypot(vdx, vdz);
+      if (vd < 7.5 && pSpeed > 1.2 && (vdx * pfx + vdz * pfz) > 0) {
+        scared = clamp((7.5 - vd) / 6.5, 0, 1) * clamp(pSpeed / 6, 0.25, 1);
+      }
+      for (const c of cars) {
+        if (!c.vis) continue;
+        const cdx = px2 - c.px, cdz = pz2 - c.pz;
+        const cd = Math.hypot(cdx, cdz);
+        if (cd < 6.5 && c.v > 1.5 && (cdx * c.fx + cdz * c.fz) > 0) {
+          scared = Math.max(scared, clamp((6.5 - cd) / 5.5, 0, 1) * 0.8);
+        }
+      }
+      if (scared > pd.fear) pd.fear += Math.min(0.25, scared - pd.fear + 0.05);
+      pd.fear = Math.max(0, pd.fear - dt * 0.45);
+      const back = pd.fear * 0.9;
+      pd.off = Math.min(pd.off0 + back, (E.w / 2) + 2.05);
+      const slow = 1 - pd.fear * 0.85;
+      pd.s -= pd.speed * pd.dir * dt * (1 - slow);      // the step back is a pause
+
+      const pt2 = edgePoint(E, pd.s);
+      const ddx = pt2.dx * pd.dir, ddz = pt2.dz * pd.dir;
+      px2 = pt2.x - ddz * pd.off * pd.side;
+      pz2 = pt2.z + ddx * pd.off * pd.side;
+      pd.px = px2; pd.pz = pz2;
+      const d2 = Math.hypot(px2 - px, pz2 - pz);
+      pd.vis = d2 < VISIBLE_M;
+      if (d2 > RESEAT_M) { pd.lane = -1; }
+    }
+    // any walker that drifted out of the ring is put back on a pavement near the player
+    let need = 0;
+    for (const pd of peds) if (pd.lane < 0) need++;
+    if (need) {
+      const E = NET.edges;
+      if (E.length) {
+        for (const pd of peds) {
+          if (pd.lane >= 0) continue;
+          let best = null, bd = 1e9;
+          for (let t = 0; t < 20; t++) {
+            const cand = E[(Math.random() * E.length) | 0];
+            const mid = edgePoint(cand, cand.len * 0.5);
+            const d = Math.hypot(mid.x - px, mid.z - pz);
+            if (d < 30 || d > 130) continue;
+            if (d < bd) { bd = d; best = cand; }
+          }
+          if (!best) break;
+          pd.lane = E.indexOf(best);
+          pd.total = best.len;
+          pd.s = rand(0, best.len);
+          pd.dir = Math.random() < 0.5 ? 1 : -1;
+          pd.off0 = (best.w / 2) + rand(0.85, 1.25);
+          pd.off = pd.off0;
+          pd.fear = 0;
+        }
       }
     }
-    if (pf.life > 0) {
-      pf.age += dt; pf.life -= dt;
-      pf.x += pf.vx * dt; pf.y += pf.vy * dt; pf.z += pf.vz * dt;
-      const k = Math.max(0, pf.life / 1.2);
-      const sc = (0.7 + pf.age * 2.4) * (0.35 + k * 0.65);
-      _tp.set(pf.x, pf.y, pf.z); _tsc.set(sc, sc, sc);
-      _tm.compose(_tp, q, _tsc); puffMesh.setMatrixAt(i, _tm);
-    } else {
-      _tm.makeScale(0, 0, 0); puffMesh.setMatrixAt(i, _tm);
+    // draw
+    let n = 0;
+    for (const pd of peds) {
+      if (!pd.vis) continue;
+      const bob = Math.abs(Math.sin(tNow * 3.1 + pd.ph)) * 0.06;
+      const E = NET.edges[pd.lane];
+      const pt = E ? edgePoint(E, pd.s) : { dx: 0, dz: 1 };
+      const dx = pt.dx * pd.dir, dz = pt.dz * pd.dir;
+      _te.set(0, Math.atan2(dx, dz) + (pd.fear > 0.3 ? 0.35 * pd.side : 0), 0);
+      _tq.setFromEuler(_te);
+      _tp.set(pd.px, bob, pd.pz);
+      _tsc.set(1, 1, 1);
+      _tm.compose(_tp, _tq, _tsc);
+      pedMesh.setMatrixAt(n, _tm);
+      n++;
     }
+    pedMesh.count = n;
+    pedMesh.instanceMatrix.needsUpdate = true;
   }
-  puffMesh.instanceMatrix.needsUpdate = true;
 
-  // motes: slow drift, kept in a box around the car
-  for (let i = 0; i < MOTE_N; i++) {
-    const mo = motes[i];
-    if (mo.s === 0) {
-      mo.x = car.pos.x + (Math.random() - 0.5) * 70;
-      mo.z = car.pos.y + (Math.random() - 0.5) * 70;
-      mo.y = 0.6 + Math.random() * 3.4;
-      mo.s = 0.06 + Math.random() * 0.10;
+  // ================================================================ dust
+  const PUFF_N = 18, MOTE_N = 22;
+  const puffs = [], motes = [];
+  let puffMesh = null, moteMesh = null, dustReady = false;
+
+  function initDust() {
+    const tex = softDot();
+    const mk = (n, opacity, colour) => {
+      const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
+        new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity, color: colour, fog: true }), n);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.frustumCulled = false;
+      scene.add(m);
+      return m;
+    };
+    puffMesh = mk(PUFF_N, 0.27, 0xd9c9ac);
+    moteMesh = mk(MOTE_N, 0.13, 0xe6d6b8);
+    for (let i = 0; i < PUFF_N; i++) { puffs.push({ life: 0 }); _tm.makeScale(0, 0, 0); puffMesh.setMatrixAt(i, _tm); }
+    for (let i = 0; i < MOTE_N; i++) {
+      motes.push({ x: 0, y: 0, z: 0, s: 0, ph: Math.random() * 6.28 });
     }
-    mo.y += Math.sin(tNow * 0.6 + mo.ph) * 0.05 * dt * 6;
-    mo.x += 0.25 * dt; mo.z += 0.12 * dt;
-    if (Math.hypot(mo.x - car.pos.x, mo.z - car.pos.y) > 45) {
-      mo.x = car.pos.x + (Math.random() - 0.5) * 70;
-      mo.z = car.pos.y + (Math.random() - 0.5) * 70;
-      mo.y = 0.6 + Math.random() * 3.4;
-    }
-    _tp.set(mo.x, mo.y, mo.z); _tsc.set(mo.s, mo.s, mo.s);
-    _tm.compose(_tp, q, _tsc); moteMesh.setMatrixAt(i, _tm);
+    dustReady = true;
   }
-  moteMesh.instanceMatrix.needsUpdate = true;
-}
+
+  function stepDust(dt, tNow) {
+    if (!dustReady) return;
+    const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+    const sp = Math.abs(car.v);
+    const q = camera.quaternion;
+    for (let i = 0; i < PUFF_N; i++) {
+      const pf = puffs[i];
+      if (pf.life <= 0) {
+        if (sp > 4.5 && Math.random() < Math.min(0.5, sp / 40)) {
+          const side = Math.random() < 0.5 ? -0.62 : 0.62;
+          pf.x = car.pos.x - fx * 0.7 - fz * side;
+          pf.z = car.pos.y - fz * 0.7 + fx * side;
+          pf.y = 0.12;
+          pf.vx = -fx * sp * 0.25 + (Math.random() - 0.5) * 0.6;
+          pf.vz = -fz * sp * 0.25 + (Math.random() - 0.5) * 0.6;
+          pf.vy = 0.35 + Math.random() * 0.4;
+          pf.life = 0.9 + Math.random() * 0.5;
+          pf.age = 0;
+        }
+      }
+      if (pf.life > 0) {
+        pf.age += dt; pf.life -= dt;
+        pf.x += pf.vx * dt; pf.y += pf.vy * dt; pf.z += pf.vz * dt;
+        const k = Math.max(0, pf.life / 1.2);
+        const sc = (0.7 + pf.age * 2.4) * (0.35 + k * 0.65);
+        _tp.set(pf.x, pf.y, pf.z); _tsc.set(sc, sc, sc);
+        _tm.compose(_tp, q, _tsc); puffMesh.setMatrixAt(i, _tm);
+      } else {
+        _tm.makeScale(0, 0, 0); puffMesh.setMatrixAt(i, _tm);
+      }
+    }
+    puffMesh.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < MOTE_N; i++) {
+      const mo = motes[i];
+      if (mo.s === 0) {
+        mo.x = car.pos.x + (Math.random() - 0.5) * 70;
+        mo.z = car.pos.y + (Math.random() - 0.5) * 70;
+        mo.y = 0.6 + Math.random() * 3.4;
+        mo.s = 0.06 + Math.random() * 0.10;
+      }
+      mo.y += Math.sin(tNow * 0.6 + mo.ph) * 0.05 * dt * 6;
+      mo.x += 0.25 * dt; mo.z += 0.12 * dt;
+      if (Math.hypot(mo.x - car.pos.x, mo.z - car.pos.y) > 45) {
+        mo.x = car.pos.x + (Math.random() - 0.5) * 70;
+        mo.z = car.pos.y + (Math.random() - 0.5) * 70;
+        mo.y = 0.6 + Math.random() * 3.4;
+      }
+      _tp.set(mo.x, mo.y, mo.z); _tsc.set(mo.s, mo.s, mo.s);
+      _tm.compose(_tp, q, _tsc); moteMesh.setMatrixAt(i, _tm);
+    }
+    moteMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // ================================================================ harness
+  // Read-only-ish hooks for tools/qa: step the street by hand at a fixed dt, read what
+  // every car and walker is doing, and count the failures that matter (bodies passing
+  // through each other, junction conflicts, horns).
+  let horns = 0, swerves = 0, noReseat = false, seatFallbacks = 0;
+  window.__street = {
+    info: () => ({
+      cars: cars.length, peds: peds.length, edges: NET.edges.length, junctions: NET.juncs.length,
+      buildMs: NET.buildMs, kinds: KINDS.map((k) => ({ id: k.id, n: k.n })),
+      visible: cars.filter((c) => c.vis).length, horns, swerves, seatFallbacks,
+    }),
+    cars: () => cars.map((c) => ({
+      i: c.idx, kind: c.kind, x: +c.px.toFixed(2), z: +c.pz.toFixed(2),
+      v: +c.v.toFixed(2), vT: +c.vT.toFixed(2), lane: +c.lane.toFixed(2), sw: +c.sw.toFixed(2),
+      fx: +c.fx.toFixed(3), fz: +c.fz.toFixed(3), rx: +c.rx.toFixed(3), rz: +c.rz.toFixed(3),
+      vis: c.vis, e: c.e, s: +c.s.toFixed(1), w: NET.edges[c.e] ? NET.edges[c.e].w : 0,
+      dir: c.dir, half: c.half, yieldT: +c.yieldT.toFixed(2),
+    })),
+    peds: () => peds.map((p, i) => ({
+      i, x: +p.px.toFixed(2), z: +p.pz.toFixed(2), off: +p.off.toFixed(2), off0: +p.off0.toFixed(2),
+      fear: +p.fear.toFixed(2), vis: p.vis, side: p.side, dir: p.dir,
+    })),
+    junctions: () => NET.juncs.map((J) => ({ id: J.id, x: +J.x.toFixed(1), z: +J.z.toFixed(1), r: +J.r.toFixed(1), occ: J.occ })),
+    edges: () => NET.edges.length,
+    step: (dt, n) => { for (let i = 0; i < (n || 1); i++) { stepTraffic(dt); stepPeds(dt, clock); drawTraffic(); } },
+    draw: () => drawTraffic(),
+    reseat: () => { seatAll(false); },
+    // put one car of a kind at a fixed spot in front of the player and draw it, for a
+    // screenshot: the sim is frozen while this runs, so nothing moves it afterwards
+    park: (kind, dist, lateral) => {
+      const c = kindCars[kind] && kindCars[kind][0];
+      if (!c) return null;
+      const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+      c.px = car.pos.x + fx * dist - fz * (lateral || 0);
+      c.pz = car.pos.y + fz * dist + fx * (lateral || 0);
+      c.fx = fx; c.fz = fz; c.rx = -fz; c.rz = fx;
+      c.yaw = car.heading; c.vis = true; c.v = 0;
+      for (const o of cars) if (o !== c) o.vis = false;
+      drawTraffic();
+      return { x: c.px, z: c.pz };
+    },
+    noReseat: (v) => { noReseat = !!v; },
+    counters: () => ({ horns, swerves }),
+    resetCounters: () => { horns = 0; swerves = 0; },
+  };
 
   return { initTraffic, initPeds, initDust, stepTraffic, stepPeds, stepDust };
 }
