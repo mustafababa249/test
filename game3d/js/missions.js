@@ -34,9 +34,9 @@ const STAMP = (() => {
   try { return new URL(import.meta.url).search || ''; } catch (e) { return ''; }
 })();
 
-const THREE = await import('../vendor/three.module.js?v=66d72f1416' + STAMP);
+const THREE = await import('../vendor/three.module.js?v=69ce16f4a8' + STAMP);
 let VEHICLES = null;
-try { VEHICLES = (await import('./vehicle.js?v=66d72f1416' + STAMP)).VEHICLES; } catch (e) { VEHICLES = null; }
+try { VEHICLES = (await import('./vehicle.js?v=69ce16f4a8' + STAMP)).VEHICLES; } catch (e) { VEHICLES = null; }
 
 // ---------------------------------------------------------------- tuning
 const LS_KEY = 'darb.missions.v1';

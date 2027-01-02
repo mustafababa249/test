@@ -1,8 +1,8 @@
-import * as THREE from '../vendor/three.module.js?v=66d72f1416';
-import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=66d72f1416';
-import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=66d72f1416';
-import { softDot } from './textures.js?v=66d72f1416';
-import { obstacles } from './vehicle.js?v=66d72f1416';
+import * as THREE from '../vendor/three.module.js?v=69ce16f4a8';
+import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=69ce16f4a8';
+import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=69ce16f4a8';
+import { softDot } from './textures.js?v=69ce16f4a8';
+import { obstacles } from './vehicle.js?v=69ce16f4a8';
 
 // Street life: traffic, people and dust.
 //

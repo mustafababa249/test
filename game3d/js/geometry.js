@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three.module.js?v=66d72f1416';
+import * as THREE from '../vendor/three.module.js?v=69ce16f4a8';
 
 // Geometry and primitive helpers: builders that fill position/colour/uv arrays or
 // return a BufferGeometry. No scene, no game state.
