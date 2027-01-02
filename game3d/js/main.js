@@ -1,15 +1,15 @@
 import * as THREE from '../vendor/three.module.js';
-import { installHud } from './hud.js?v=091a6548d2';
-import { installStreetlife } from './streetlife.js?v=091a6548d2';
-import { S } from './state.js?v=091a6548d2';
-import * as AUDIO from './audio.js?v=091a6548d2';
-import * as MISSIONS from './missions.js?v=091a6548d2';
-import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=091a6548d2';
-import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=091a6548d2';
-import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=091a6548d2';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=091a6548d2';
-import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=091a6548d2';
-import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=091a6548d2';
+import { installHud } from './hud.js?v=bf70b60037';
+import { installStreetlife } from './streetlife.js?v=bf70b60037';
+import { S } from './state.js?v=bf70b60037';
+import * as AUDIO from './audio.js?v=bf70b60037';
+import * as MISSIONS from './missions.js?v=bf70b60037';
+import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=bf70b60037';
+import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=bf70b60037';
+import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=bf70b60037';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=bf70b60037';
+import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=bf70b60037';
+import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=bf70b60037';
 
 
 const $ = (s) => document.querySelector(s);
@@ -76,17 +76,17 @@ const camera = new THREE.PerspectiveCamera(isPortrait() ? 76 : 64, innerWidth / 
 const hemi = new THREE.HemisphereLight(0x8fa3bf, 0xc9b394, 0.62);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff6e8, 2.6);
-sun.position.copy(sunDirFrom(35, 259)).multiplyScalar(260);
+sun.position.copy(sunDirFrom(35, 259)).multiplyScalar(120);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.camera.left = -70;
 sun.shadow.camera.right = 70;
 sun.shadow.camera.top = 70;
 sun.shadow.camera.bottom = -70;
-sun.shadow.camera.near = 10;
-sun.shadow.camera.far = 760;
-sun.shadow.bias = -0.0006;
-sun.shadow.normalBias = 0.06;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 300;
+sun.shadow.bias = -0.0002;
+sun.shadow.normalBias = 0.08;
 scene.add(sun);
 scene.add(sun.target);
 let SUN_DIR = sunDirFrom(35, 259);
@@ -420,7 +420,7 @@ function applyTime(h) {
   const nightF = 1 - Math.min(1, Math.max(0, sunUp / 0.22));
 
   const sc2 = sun.shadow.camera;
-  const oX = Math.min(ortho, 70), oY = Math.min(orthoY, 70);
+  const oX = Math.min(ortho, 58), oY = Math.min(orthoY, 58);
   sc2.left = -oX; sc2.right = oX; sc2.top = oY; sc2.bottom = -oY;
   sc2.updateProjectionMatrix();
 
@@ -907,7 +907,7 @@ function frame(now) {
     else lowFpsRuns = 0;
   }
   sun.target.position.set(car.pos.x, 0, car.pos.y);
-  sun.position.copy(SUN_DIR).multiplyScalar(260).add(sun.target.position);
+  sun.position.copy(SUN_DIR).multiplyScalar(120).add(sun.target.position);
   sun.target.updateMatrixWorld();
   if (!HARNESS_FREEZE) {
     simAcc += dt;
