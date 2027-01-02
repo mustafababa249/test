@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.js';
-import { S } from './state.js?v=47de43b4bc';
-import { collide, VEHICLES } from './vehicle.js?v=47de43b4bc';
+import { S } from './state.js?v=b904e21195';
+import { collide, VEHICLES } from './vehicle.js?v=b904e21195';
 
 // ---------------------------------------------------------------- camera
 // The chase camera: boom length per orientation, a spring that holds it, look-ahead,
@@ -10,6 +10,11 @@ const camPos = S.cam.pos, camVel = S.cam.vel, camLook = S.cam.look, camLookVel =
 const C = { camera: null, sun: null, sunDir: null, ground: null, baseFov: 60, maxFov: 78 };
 export function bindCamera(d) { Object.assign(C, d); }
 const isPortrait = () => innerHeight > innerWidth;
+// A/B hook for the chase distance. ?cam=close brings the camera in and down a moderate
+// amount; everything else about the spring, the look-ahead and the shake stays identical,
+// so the only difference between the two frames is where the camera sits.
+const CLOSE_CAM = /[?&]cam=close/.test(location.search);
+const BOOM = CLOSE_CAM ? { back: 5.2, high: 2.15, pBack: 7.4, pHigh: 4.6 } : { back: 6.5, high: 2.6, pBack: 9.4, pHigh: 6.2 };
 const smoothstep = (t) => t * t * (3 - 2 * t);
 let camShakeT = 0;
 
@@ -49,8 +54,8 @@ export function stepCamera(dt) {
   // boom per orientation: a portrait phone has a narrow horizontal field, so the same
   // 6.5 m fills the frame with car. Portrait pulls the arm back and lifts it, which is
   // what buys the road ahead; landscape keeps the spec's 6.5 m / 2.6 m.
-  let back = (p ? 9.4 : 6.5) * (1 + 0.05 * tSpeed);
-  const high = (p ? 6.2 : 2.6) + 0.25 * tSpeed;
+  let back = (p ? BOOM.pBack : BOOM.back) * (1 + 0.05 * tSpeed);
+  const high = (p ? BOOM.pHigh : BOOM.high) + 0.25 * tSpeed;
   const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
 
   // collision: walk the boom in until the point is clear, 0.4 m margin
