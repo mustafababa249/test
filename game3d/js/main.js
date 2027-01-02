@@ -1,15 +1,15 @@
 import * as THREE from '../vendor/three.module.js';
-import { installHud } from './hud.js?v=8282805ec1';
-import { installStreetlife } from './streetlife.js?v=8282805ec1';
-import { S } from './state.js?v=8282805ec1';
-import * as AUDIO from './audio.js?v=8282805ec1';
-import * as MISSIONS from './missions.js?v=8282805ec1';
-import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=8282805ec1';
-import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=8282805ec1';
-import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=8282805ec1';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=8282805ec1';
-import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=8282805ec1';
-import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=8282805ec1';
+import { installHud } from './hud.js?v=48756383f8';
+import { installStreetlife } from './streetlife.js?v=48756383f8';
+import { S } from './state.js?v=48756383f8';
+import * as AUDIO from './audio.js?v=48756383f8';
+import * as MISSIONS from './missions.js?v=48756383f8';
+import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=48756383f8';
+import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=48756383f8';
+import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=48756383f8';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=48756383f8';
+import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=48756383f8';
+import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=48756383f8';
 
 
 const $ = (s) => document.querySelector(s);
@@ -789,6 +789,9 @@ async function boot() {
     // harness: drive the physics by hand at a fixed step so a test can be exact
     stepFixed: (dt) => { stepCar(dt); },
     probe: (x, z, r) => collide(x, z, r),
+    // harness: run the prop LOD pass from the car's own position, so a measurement
+    // does not depend on whether the frame loop happened to reach it first
+    propLod: () => updatePropLod(car.pos.x, car.pos.y),
     drive: (g, b, s) => { input.gas = !!g; input.brake = !!b; input.steer = s || 0; },
     audio: () => AUDIO.stats(),
     initAudio: () => { AUDIO.init(); return AUDIO.state(); },

@@ -1,8 +1,8 @@
 import * as THREE from '../vendor/three.module.js';
-import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=8282805ec1';
-import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=8282805ec1';
-import { softDot } from './textures.js?v=8282805ec1';
-import { obstacles } from './vehicle.js?v=8282805ec1';
+import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=48756383f8';
+import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=48756383f8';
+import { softDot } from './textures.js?v=48756383f8';
+import { obstacles } from './vehicle.js?v=48756383f8';
 
 // Street life: traffic, people and dust.
 //

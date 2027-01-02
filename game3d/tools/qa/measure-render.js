@@ -24,7 +24,15 @@ async function stableWorld(page) {
 (async () => {
   const { browser, page, logs } = await open({ w: 844, h: 390, noCache: true });
   const loadMs = await ready(page);
-  const worldKeys = await stableWorld(page);
+  // The menu is measured on a fixed settle, not on the drain: draining the streaming
+  // queue while the car sits still triggers the stale-tile rebuild path and measures a
+  // lighter city than the one the player sees (20/39,793 against 40/118,343).
+  await new Promise((r) => setTimeout(r, 6000));
+  const worldKeys = await page.evaluate(() => [...window.__g.tiles.keys()].sort().join(','));
+  // Prop visibility is a distance pass that runs every 0.4 s in the frame loop; if a
+  // measurement reads before it runs, the props are missing and the numbers halve.
+  // Run it once, from the car's own position, before anything is read.
+  await page.evaluate(() => { if (window.__g.propLod) window.__g.propLod(); });
   const spawn = await page.evaluate(() => ({
     x: Math.round(window.__g.car.pos.x), z: Math.round(window.__g.car.pos.y),
     tiles: window.__g.tiles.size, errs: (window.__g.tileErrors || []).slice(),
