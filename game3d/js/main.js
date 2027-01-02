@@ -4,7 +4,7 @@ import { installStreetlife } from './streetlife.js';
 import { S } from './state.js';
 import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep } from './vehicle.js';
 import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js';
-import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming } from './world.js';
+import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors } from './world.js';
 import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js';
 import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js';
 import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js';
@@ -1400,9 +1400,10 @@ async function boot() {
 
   const ptx = Math.floor(sx / TILE), ptz = Math.floor(sz / TILE);
   const first = [];
+  const startKeys = new Set();
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const k = (ptx + dx) + '_' + (ptz + dz);
-    if (EXIST.has(k)) first.push(loadTile(ptx + dx, ptz + dz));
+    if (EXIST.has(k)) { startKeys.add(k); first.push(loadTile(ptx + dx, ptz + dz)); }
   }
   bootSet(88, 'بنبني الشوارع… 88%');
   await Promise.all(first);
@@ -1410,8 +1411,12 @@ async function boot() {
 
   // put the rickshaw on a busy street, not in a courtyard: score every road segment
   // near the requested start by how many buildings line it, and take the busiest
+  // Only the fixed tiles around the city's start are scored, never "whatever finished
+  // loading first": a late tile must not move the player to another neighbourhood.
   let best = -1, bx = sx, bz = sz, bh = 0;
-  for (const t of tiles.values()) {
+  for (const k of startKeys) {
+    const t = tiles.get(k);
+    if (!t) continue;
     const ab = t.aabb;
     for (const entry of t.all) {
       if (!DRIVABLE.has(entry.c)) continue;
@@ -1474,7 +1479,7 @@ async function boot() {
 
   updateStreaming(car.pos.x, car.pos.y);
   window.__g = {
-    car, carGroup, tiles, loading, input, scene, renderer, camera, THREE, META: meta, ready: true, fps: 0,
+    car, carGroup, tiles, loading, tileErrors, input, scene, renderer, camera, THREE, META: meta, ready: true, fps: 0,
     freeze: () => { HARNESS_FREEZE = true; }, unfreeze: () => { HARNESS_FREEZE = false; },
     // harness: drive the physics by hand at a fixed step so a test can be exact
     stepFixed: (dt) => { stepCar(dt); },

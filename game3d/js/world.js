@@ -9,6 +9,7 @@ export function bindWorldState(d) { Object.assign(W, d); }
 const VIEW_R = 1;
 const MAX_TILES = 26;
 const pendingTiles = new Map();
+export const tileErrors = [];
 export const PROP_RANGE = 380;
 
 export function box(w, h, d, color, x, y, z, rot) {
@@ -47,7 +48,12 @@ export function drainTiles() {
   pendingTiles.clear();
   for (const it of list) {
     if (W.tiles.has(it.k)) continue;
-    W.buildTile(it.v.tx, it.v.tz, it.v.data);
+    try {
+      W.buildTile(it.v.tx, it.v.tz, it.v.data);
+    } catch (e) {
+      tileErrors.push(it.k + ': ' + e.message);
+      console.error('[tile] ' + it.k + ': ' + e.message);
+    }
   }
   updatePropLod(cx, cz);
 }

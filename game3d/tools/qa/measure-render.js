@@ -19,10 +19,18 @@ async function stableWorld(page) {
   return lastKeys;
 }
 
+// First line of every run: where the player starts and how much of the city is in.
+// A spawn that moves between runs invalidates every number below it.
 (async () => {
   const { browser, page, logs } = await open({ w: 844, h: 390, noCache: true });
   const loadMs = await ready(page);
   const worldKeys = await stableWorld(page);
+  const spawn = await page.evaluate(() => ({
+    x: Math.round(window.__g.car.pos.x), z: Math.round(window.__g.car.pos.y),
+    tiles: window.__g.tiles.size, errs: (window.__g.tileErrors || []).slice(),
+  }));
+  console.log('SPAWN x=' + spawn.x + ' z=' + spawn.z + ' tiles=' + spawn.tiles +
+    (spawn.errs.length ? ' TILE_ERRORS ' + spawn.errs.join(' | ') : ''));
   // Menu state: the world is rendered but street life has not started, so this is
   // fully deterministic and is the canonical budget number.
   const menu = await page.evaluate(() => ({
