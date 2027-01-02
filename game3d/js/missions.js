@@ -41,7 +41,7 @@ const STAMP = (() => {
 
 const THREE = await import('../vendor/three.module.js' + STAMP);
 let VEHICLES = null;
-try { VEHICLES = (await import('./vehicle.js?v=0a56d50350' + STAMP)).VEHICLES; } catch (e) { VEHICLES = null; }
+try { VEHICLES = (await import('./vehicle.js?v=6b78fea1e4' + STAMP)).VEHICLES; } catch (e) { VEHICLES = null; }
 
 // ---------------------------------------------------------------- tuning
 const LS_KEY = 'darb.missions.v1';
