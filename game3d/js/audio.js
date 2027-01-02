@@ -12,7 +12,17 @@
 // Everything the sound needs is inside this file: nodes, buffers, modulation.
 let actx = null, audio = null, audioFails = 0;
 
-export function stats() { return { engine: audio ? audio.engGain.gain.value : 0, fails: audioFails }; }
+export function stats() {
+  if (!audio) return { freq: 0, filter: 0, engine: 0, tyre: 0, wind: 0, fails: audioFails };
+  return {
+    freq: +audio.osc1.frequency.value.toFixed(1),
+    filter: Math.round(audio.engFilter.frequency.value),
+    engine: +audio.engGain.gain.value.toFixed(4),
+    tyre: +audio.tyreGain.gain.value.toFixed(4),
+    wind: +audio.windGain.gain.value.toFixed(4),
+    fails: audioFails,
+  };
+}
 export function state() { return actx ? actx.state : 'none'; }
 
 

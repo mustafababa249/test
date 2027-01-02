@@ -1,15 +1,15 @@
-import * as THREE from '../vendor/three.module.js?v=9ac1b31e6f';
-import { installHud } from './hud.js?v=9ac1b31e6f';
-import { installStreetlife } from './streetlife.js?v=9ac1b31e6f';
-import { S } from './state.js?v=9ac1b31e6f';
-import * as AUDIO from './audio.js?v=9ac1b31e6f';
-import * as MISSIONS from './missions.js?v=9ac1b31e6f';
-import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep } from './vehicle.js?v=9ac1b31e6f';
-import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=9ac1b31e6f';
-import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=9ac1b31e6f';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=9ac1b31e6f';
-import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=9ac1b31e6f';
-import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=9ac1b31e6f';
+import * as THREE from '../vendor/three.module.js?v=d938d79eed';
+import { installHud } from './hud.js?v=d938d79eed';
+import { installStreetlife } from './streetlife.js?v=d938d79eed';
+import { S } from './state.js?v=d938d79eed';
+import * as AUDIO from './audio.js?v=d938d79eed';
+import * as MISSIONS from './missions.js?v=d938d79eed';
+import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep } from './vehicle.js?v=d938d79eed';
+import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=d938d79eed';
+import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=d938d79eed';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=d938d79eed';
+import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=d938d79eed';
+import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=d938d79eed';
 
 
 const $ = (s) => document.querySelector(s);
@@ -790,15 +790,7 @@ async function boot() {
     stepFixed: (dt) => { stepCar(dt); },
     probe: (x, z, r) => collide(x, z, r),
     drive: (g, b, s) => { input.gas = !!g; input.brake = !!b; input.steer = s || 0; },
-    audio: () => ({
-      state: AUDIO.state(),
-      freq: audio ? +audio.osc1.frequency.value.toFixed(1) : 0,
-      filter: audio ? Math.round(audio.engFilter.frequency.value) : 0,
-      engine: audio ? +audio.engGain.gain.value.toFixed(4) : 0,
-      tyre: audio ? +audio.tyreGain.gain.value.toFixed(4) : 0,
-      wind: audio ? +audio.windGain.gain.value.toFixed(4) : 0,
-      nodes: audio ? 1 : 0,
-    }),
+    audio: () => AUDIO.stats(),
     initAudio: () => { AUDIO.init(); return AUDIO.state(); },
     collide: (x, z, r) => collide(x, z, r || 1.45),
     hitState: () => ({
@@ -934,7 +926,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 });
 
-MISSIONS.init({ car, get landmarks() { return LANDMARKS; }, getStreet: () => (document.querySelector('#stname') || {}).textContent || '' });
+MISSIONS.init({ car, scene, tiles, get landmarks() { return LANDMARKS; }, getStreet: () => (document.querySelector('#stname') || {}).textContent || '' });
 bindStep({ input, kbd, readKeys, headLight, collideReaction });
 bindCamera({ camera, sun, sunDir: SUN_DIR, ground });
 bindWorldState({ tiles, TILE, buildTile, getJSON, EXIST, loading, CITY, scene,
