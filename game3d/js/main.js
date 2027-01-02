@@ -1,15 +1,15 @@
 import * as THREE from '../vendor/three.module.js';
-import { installHud } from './hud.js?v=020be84b0b';
-import { installStreetlife } from './streetlife.js?v=020be84b0b';
-import { S } from './state.js?v=020be84b0b';
-import * as AUDIO from './audio.js?v=020be84b0b';
-import * as MISSIONS from './missions.js?v=020be84b0b';
-import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=020be84b0b';
-import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=020be84b0b';
-import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=020be84b0b';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=020be84b0b';
-import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=020be84b0b';
-import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=020be84b0b';
+import { installHud } from './hud.js?v=091a6548d2';
+import { installStreetlife } from './streetlife.js?v=091a6548d2';
+import { S } from './state.js?v=091a6548d2';
+import * as AUDIO from './audio.js?v=091a6548d2';
+import * as MISSIONS from './missions.js?v=091a6548d2';
+import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=091a6548d2';
+import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=091a6548d2';
+import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=091a6548d2';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=091a6548d2';
+import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=091a6548d2';
+import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=091a6548d2';
 
 
 const $ = (s) => document.querySelector(s);
@@ -53,9 +53,9 @@ function sunDirFrom(elevDeg, azDeg) {
 // above the pack's 0.05 (architectural) so the street stays playable on a phone.
 const KI = 1.6;
 const TODS = {
-  day:    { name: 'نهار', h: 13.0, key: 0xfff3e2, keyI: 2.1, fill: 0xd8d4c8, ratio: 0.30, zenith: 0x3d6ea8, horizon: 0xcbd3d4, fog: 0xe3d6c0, fogNear: 250, fogFar: 1400, elev: 38, az: 250, ortho: 110, orthoY: 110, ground: 0xc9b394, lamp: false },
-  sunset: { name: 'غروب', h: 17.8, key: 0xff9a3c, keyI: 1.3, fill: 0xd0a184, ratio: 1.0, zenith: 0x2f4c7a, horizon: 0xe8b98a, fog: 0xe8b98a, fogNear: 220, fogFar: 1100, elev: 24, az: 268, ortho: 160, orthoY: 80, ground: 0xc9b394, lamp: false },
-  night:  { name: 'ليل', h: 20.5, key: 0x9fb4d6, keyI: 0.75, fill: 0x4a5f88, ratio: 1.3, zenith: 0x0b1220, horizon: 0x1b2637, fog: 0x1a2434, fogNear: 120, fogFar: 600, elev: 50, az: 140, ortho: 110, orthoY: 110, ground: 0x8a8070, lamp: true },
+  day:    { name: 'نهار', h: 13.0, key: 0xfff3e2, keyI: 2.1, fill: 0xd8d4c8, ratio: 0.30, zenith: 0x2e6aa6, horizon: 0xd6d2c4, fog: 0xd6d2c4, fogNear: 35, fogFar: 380, elev: 38, az: 250, ortho: 110, orthoY: 110, ground: 0xc9b394, lamp: false },
+  sunset: { name: 'غروب', h: 17.8, key: 0xff9a3c, keyI: 1.3, fill: 0xd0a184, ratio: 1.0, zenith: 0x2b4773, horizon: 0xf0b58a, fog: 0xe9b189, fogNear: 35, fogFar: 430, elev: 24, az: 268, ortho: 160, orthoY: 80, ground: 0xc9b394, lamp: false },
+  night:  { name: 'ليل', h: 20.5, key: 0x9fb4d6, keyI: 0.75, fill: 0x4a5f88, ratio: 1.3, zenith: 0x080e1a, horizon: 0x1e2b3f, fog: 0x1a2434, fogNear: 45, fogFar: 380, elev: 50, az: 140, ortho: 110, orthoY: 110, ground: 0x8a8070, lamp: true },
 };
 let tod = 'day';
 // one clock (0..24 h) drives sun, sky, fog, shadows and the night lights.
@@ -93,22 +93,17 @@ let SUN_DIR = sunDirFrom(35, 259);
 
 // sky dome (vertex-coloured gradient)
 {
-  const geo = new THREE.SphereGeometry(2200, 16, 10);
+  const geo = new THREE.SphereGeometry(2200, 32, 18);
   const pos = geo.attributes.position;
   const cols = [];
-  const top = new THREE.Color(0x3d6ea8), bot = new THREE.Color(HORIZON);
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i) / 2200;
-    const t = Math.max(0, Math.min(1, (y + 0.15) / 1.1));
-    const c = bot.clone().lerp(top, Math.pow(t, 0.75));
-    cols.push(c.r, c.g, c.b);
-  }
+  for (let i = 0; i < pos.count * 3; i++) cols.push(1, 1, 1);
   geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
   const sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, depthWrite: false, fog: false }));
   sky.renderOrder = -10;
   scene.add(sky);
   window.__sky = sky;
   window.__skyGeo = geo;
+  setSkyColors(0x2e6aa6, HORIZON);
 }
 
 
@@ -370,16 +365,22 @@ for (const [id, key] of [['#gas', 'gas'], ['#brake', 'brake'], ['#hand', 'hand']
 const headLight = new THREE.PointLight(0xfff0c8, 0, 55, 2);
 scene.add(headLight);
 
+// Three bands, not one lerp: a pale dust glow sitting on the skyline, a haze band
+// above it, then the sky proper. The glow is what makes a flat dome read as depth.
 function setSkyColors(topHex, botHex) {
   const geo = window.__skyGeo;
   if (!geo) return;
   const pos = geo.attributes.position;
   const col = geo.attributes.color;
   const top = new THREE.Color(topHex), bot = new THREE.Color(botHex);
+  const glow = bot.clone().lerp(new THREE.Color(0xffffff), 0.15);
+  const mid = bot.clone().lerp(top, 0.60);
   for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i) / 2200;
-    const t = Math.max(0, Math.min(1, (y + 0.15) / 1.1));
-    const c = bot.clone().lerp(top, Math.pow(t, 0.75));
+    const y = Math.max(0, Math.min(1, pos.getY(i) / 2200));
+    let c;
+    if (y < 0.04) c = glow.clone().lerp(bot, y / 0.04);
+    else if (y < 0.18) c = bot.clone().lerp(mid, (y - 0.04) / 0.14);
+    else c = mid.clone().lerp(top, Math.pow(Math.min(1, (y - 0.18) / 0.82), 0.60));
     col.setXYZ(i, c.r, c.g, c.b);
   }
   col.needsUpdate = true;
