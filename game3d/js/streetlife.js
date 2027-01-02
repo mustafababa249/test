@@ -1,9 +1,9 @@
 import * as THREE from '../vendor/three.module.js';
-import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=496cc4f66c';
-import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=496cc4f66c';
-import { softDot } from './textures.js?v=496cc4f66c';
-import { obstacles } from './vehicle.js?v=496cc4f66c';
-import * as MISSIONS from './missions.js?v=496cc4f66c';
+import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=020be84b0b';
+import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=020be84b0b';
+import { softDot } from './textures.js?v=020be84b0b';
+import { obstacles } from './vehicle.js?v=020be84b0b';
+import * as MISSIONS from './missions.js?v=020be84b0b';
 
 // Street life: traffic, people and dust.
 //
@@ -280,8 +280,9 @@ export function installStreetlife(S) {
   // They stand on the pavement, never on the carriageway: offset w/2 + 0.45 to w/2 + 1.75
   // from the centreline, so the road is untouched by construction and gapAt still proves it.
   const PROP_Y = 0.14;            // pavement top, from world.js: pavement(..., 0.14, ...)
-  const PROP_IN = 0.45, PROP_OUT = 1.75;
+  const PROP_IN = 0.80, PROP_OUT = 1.75;
   const PROP_FAR = 150;
+  const PROP_LOD_M = 45;          // past this a prop is drawn as its silhouette only
 
   function teaStallParts() {
     return [
@@ -300,6 +301,11 @@ export function installStreetlife(S) {
       P_CYL(0.14, 0.14, 0.30, 10, 0x5a6a52, -0.68, 0.15, -0.10),// washing bucket
       P_BOX(0.36, 0.40, 0.36, 0x9a5a3a, -0.30, 0.20, 0.72),    // short chair
       P_BOX(0.36, 0.40, 0.36, 0x9a5a3a, 0.26, 0.20, 0.72),
+      // the awning: a stall is found from the far end of the street by its shade, not by
+      // its table. Thin poles and a cloth roof keep the footprint on the pavement.
+      P_CYL(0.035, 0.035, 2.30, 6, 0x6b5236, -0.62, 1.15, 0.62),
+      P_CYL(0.035, 0.035, 2.30, 6, 0x6b5236, 0.62, 1.15, 0.62),
+      P_BOX(1.55, 0.05, 1.45, 0x4a6b52, 0, 2.28, 0.28, 0, 0, -0.05),
     ];
   }
 
@@ -352,14 +358,28 @@ export function installStreetlife(S) {
     ];
   }
 
+  // What is left of a prop at 45 m: the awning and the mass under it. The tea stall is
+  // 18 parts and the chair is 11; neither of those reads at that distance, but the
+  // silhouette does, and the silhouette is two boxes.
+  function teaFarParts() {
+    return [
+      P_BOX(1.00, 0.75, 0.90, 0x8a6a45, 0, 0.38, 0),
+      P_BOX(1.55, 0.05, 1.45, 0x4a6b52, 0, 2.28, 0.28),
+    ];
+  }
+  function waterFarParts() { return [P_BOX(1.30, 1.00, 2.10, 0x8a8378, 0, 0.60, 0)]; }
+  function kioskFarParts() { return [P_BOX(1.70, 2.10, 1.10, 0x7a5f3f, 0, 1.05, 0)]; }
+  function chairFarParts() { return [P_BOX(0.44, 1.10, 0.44, 0xd8d2c6, 0, 0.55, 0)]; }
+  function foodFarParts() { return [P_BOX(0.90, 0.95, 0.60, 0x9a8a6a, 0, 0.48, 0)]; }
+
   const PROPS = [
-    { id: 'tea', cap: 48, parts: teaStallParts, cols: [0x9a5a3a, 0x8a6a45, 0xa8683f] },
-    { id: 'water', cap: 14, parts: waterCartParts, cols: [0x8a8378, 0x7a746a] },
-    { id: 'kiosk', cap: 20, parts: kioskParts, cols: [0x7a5f3f, 0x6a5334, 0x8a6a45] },
-    { id: 'chair', cap: 40, parts: chairPersonParts, cols: [0xd8d2c6, 0xc9b394, 0xe6e0d4] },
-    { id: 'food', cap: 24, parts: foodStandParts, cols: [0x9a8a6a, 0x8a7a5a] },
+    { id: 'tea', cap: 150, scale: 1.15, parts: teaStallParts, far: teaFarParts, cols: [0x9a5a3a, 0x8a6a45, 0xa8683f] },
+    { id: 'water', cap: 50, scale: 1.10, parts: waterCartParts, far: waterFarParts, cols: [0x8a8378, 0x7a746a] },
+    { id: 'kiosk', cap: 70, scale: 1.05, parts: kioskParts, far: kioskFarParts, cols: [0x7a5f3f, 0x6a5334, 0x8a6a45] },
+    { id: 'chair', cap: 130, scale: 1.10, parts: chairPersonParts, far: chairFarParts, cols: [0xd8d2c6, 0xc9b394, 0xe6e0d4] },
+    { id: 'food', cap: 80, scale: 1.15, parts: foodStandParts, far: foodFarParts, cols: [0x9a8a6a, 0x8a7a5a] },
   ];
-  const propMesh = {}, propSpots = [];
+  const propMesh = {}, propMeshFar = {}, propSpots = [];
   let propReady = false;
 
   function hashAt(a, b) {
@@ -370,31 +390,59 @@ export function installStreetlife(S) {
 
   // where the street furniture goes: along the pavements of the resident tiles, spaced
   // out, deterministic from the tile and the edge so it does not move between visits
+  // how wide a kind really is, from its own geometry: a prop is placed by its inner edge,
+  // not by its centre, so nothing can hang over the carriageway
+  const propHalf = {};
+  function measureProps() {
+    for (const k of PROPS) {
+      const g = partsGeo(k.parts());
+      g.computeBoundingBox();
+      const bb = g.boundingBox;
+      const hx = Math.max(Math.abs(bb.min.x), Math.abs(bb.max.x)) * k.scale;
+      const hz = Math.max(Math.abs(bb.min.z), Math.abs(bb.max.z)) * k.scale;
+      // a cart is 2.3 m long and the pavement is 2.1 m deep, so the long axis has to run
+      // along the street; the short one is what has to fit between kerb and facade
+      propHalf[k.id] = { long: hx >= hz ? 'x' : 'z', across: Math.min(hx, hz), along: Math.max(hx, hz) };
+      if (g.dispose) g.dispose();
+    }
+  }
+
   function buildProps() {
+    measureProps();
     propSpots.length = 0;
     const used = { tea: 0, water: 0, kiosk: 0, chair: 0, food: 0 };
     for (let ei = 0; ei < NET.edges.length; ei++) {
       const E = NET.edges[ei];
       if (E.w < 6) continue;
-      for (let d = 14; d < E.len; d += 46) {
-        const h = hashAt(ei + 1, (d / 46) | 0);
-        if (h > 0.52) continue;
+      // both pavements, or the street reads as one wall of life and one bare kerb
+      for (let d = 8; d < E.len; d += 20) {
         const pt = edgePoint(E, d);
         let nearJ = false;
         for (const J of gridQuery(NET.jGrid, pt.x, pt.z, JCELL, 40)) {
           if (Math.hypot(pt.x - J.x, pt.z - J.z) < J.r + 2.5) { nearJ = true; break; }
         }
         if (nearJ) continue;
-        const r = hashAt(ei + 7, (d / 46) | 0);
-        const kind = r < 0.34 ? 'tea' : r < 0.5 ? 'chair' : r < 0.68 ? 'food' : r < 0.86 ? 'kiosk' : 'water';
-        const spec = PROPS.find((k) => k.id === kind);
-        const side = hashAt(ei + 3, (d / 46) | 0) < 0.5 ? 1 : -1;
-        const off = E.w / 2 + PROP_IN + (PROP_OUT - PROP_IN) * hashAt(ei + 11, (d / 46) | 0);
-        const x = pt.x - pt.dz * off * side;
-        const z = pt.z + pt.dx * off * side;
-        const yaw = Math.atan2(pt.dx, pt.dz) + (side > 0 ? Math.PI / 2 : -Math.PI / 2);
-        propSpots.push({ kind, x, z, yaw, side, w: E.w });
-        used[kind]++;
+        // two pavements only where there is room for both: on a 7 m street the props
+        // themselves start eating the carriageway
+        const sides = E.w >= 8.5 ? [1, -1] : [hashAt(ei + 3, (d / 20) | 0) < 0.5 ? 1 : -1];
+        for (const side of sides) {
+          const salt = side > 0 ? 0 : 5;
+          if (hashAt(ei + 21 + salt, (d / 20) | 0) > 0.86) continue;   // a few gaps, not a queue
+          const r = hashAt(ei + 7 + salt, (d / 20) | 0);
+          const kind = r < 0.34 ? 'tea' : r < 0.5 ? 'chair' : r < 0.68 ? 'food' : r < 0.86 ? 'kiosk' : 'water';
+          const meas = propHalf[kind] || { long: 'z', across: 0.6, along: 0.6 };
+          const half = meas.across;
+          // keep the far edge on the pavement too: 2.1 m of walk from kerb to facade
+          const gapKerb = Math.max(0.12, Math.min(0.45, 1.92 - 2 * half));
+          const off = E.w / 2 + gapKerb + half;
+          const x = pt.x - pt.dz * off * side;
+          const z = pt.z + pt.dx * off * side;
+          const yaw = meas.long === 'z'
+            ? Math.atan2(pt.dx, pt.dz) + (side > 0 ? 0 : Math.PI)
+            : Math.atan2(-pt.dz, pt.dx) + (side > 0 ? 0 : Math.PI);
+          propSpots.push({ kind, x, z, yaw, side, w: E.w, off, half, gapKerb });
+          used[kind]++;
+        }
       }
     }
     propReady = true;
@@ -412,6 +460,14 @@ export function installStreetlife(S) {
       m.name = 'props-' + k.id;
       scene.add(m);
       propMesh[k.id] = m;
+      const fm = new THREE.InstancedMesh(partsGeo(k.far()), new THREE.MeshLambertMaterial({ vertexColors: true }), k.cap);
+      fm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      fm.frustumCulled = false;
+      fm.castShadow = true;
+      fm.count = 0;
+      fm.name = 'props-far-' + k.id;
+      scene.add(fm);
+      propMeshFar[k.id] = fm;
     }
     drawProps(true);
   }
@@ -420,26 +476,31 @@ export function installStreetlife(S) {
     if (!propReady) return;
     const px = car.pos.x, pz = car.pos.y;
     const n = { tea: 0, water: 0, kiosk: 0, chair: 0, food: 0 };
+    const nf = { tea: 0, water: 0, kiosk: 0, chair: 0, food: 0 };
     for (const sp of propSpots) {
-      const m = propMesh[sp.kind];
+      const d = Math.hypot(sp.x - px, sp.z - pz);
+      if (d > PROP_FAR) continue;
+      const far = d > PROP_LOD_M;
+      const m = far ? propMeshFar[sp.kind] : propMesh[sp.kind];
       if (!m) continue;
-      if (Math.hypot(sp.x - px, sp.z - pz) > PROP_FAR) continue;
-      const i = n[sp.kind]++;
+      const i = far ? nf[sp.kind]++ : n[sp.kind]++;
       if (i >= m.instanceMatrix.count) continue;
       _te.set(0, sp.yaw, 0);
       _tq.setFromEuler(_te);
       _tp.set(sp.x, PROP_Y, sp.z);
-      _tsc.set(1, 1, 1);
+      const k2 = (PROPS.find((k) => k.id === sp.kind) || {}).scale || 1;
+      _tsc.set(k2, k2, k2);
       _tm.compose(_tp, _tq, _tsc);
       m.setMatrixAt(i, _tm);
       if (force) m.setColorAt(i, _col.set(PROPS.find((k) => k.id === sp.kind).cols[i % 3]));
     }
     for (const k of PROPS) {
-      const m = propMesh[k.id];
-      if (!m) continue;
-      m.count = n[k.id];
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      for (const [m, c] of [[propMesh[k.id], n[k.id]], [propMeshFar[k.id], nf[k.id]]]) {
+        if (!m) continue;
+        m.count = c;
+        m.instanceMatrix.needsUpdate = true;
+        if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      }
     }
   }
 
@@ -1311,12 +1372,20 @@ export function installStreetlife(S) {
     edges: () => NET.edges.length,
     propList: () => propSpots.map((s2) => ({ kind: s2.kind, x: s2.x, z: s2.z, w: s2.w })),
     props: () => {
-      const out = { spots: propSpots.length, drawn: {}, onPavement: 0, onRoad: 0, minKerb: 99 };
-      for (const k of PROPS) out.drawn[k.id] = propMesh[k.id] ? propMesh[k.id].count : 0;
+      const out = { spots: propSpots.length, drawn: {}, onPavement: 0, onRoad: 0,
+        minKerb: 99, minFacade: 99, widest: 0 };
+      out.far = {};
+      for (const k of PROPS) {
+        out.drawn[k.id] = propMesh[k.id] ? propMesh[k.id].count : 0;
+        out.far[k.id] = propMeshFar[k.id] ? propMeshFar[k.id].count : 0;
+      }
       for (const sp of propSpots) {
-        const off = sp.w / 2 + PROP_IN;
-        if (off > sp.w / 2 + 0.2) out.onPavement++; else out.onRoad++;
-        out.minKerb = Math.min(out.minKerb, PROP_IN);
+        const kerb = sp.w / 2;
+        const inner = sp.off - sp.half, outer = sp.off + sp.half;
+        if (inner >= kerb) out.onPavement++; else out.onRoad++;
+        out.minKerb = Math.min(out.minKerb, inner - kerb);
+        out.minFacade = Math.min(out.minFacade, kerb + 2.1 - outer);
+        out.widest = Math.max(out.widest, 2 * sp.half);
       }
       return out;
     },

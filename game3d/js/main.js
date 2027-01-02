@@ -1,15 +1,15 @@
 import * as THREE from '../vendor/three.module.js';
-import { installHud } from './hud.js?v=496cc4f66c';
-import { installStreetlife } from './streetlife.js?v=496cc4f66c';
-import { S } from './state.js?v=496cc4f66c';
-import * as AUDIO from './audio.js?v=496cc4f66c';
-import * as MISSIONS from './missions.js?v=496cc4f66c';
-import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=496cc4f66c';
-import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=496cc4f66c';
-import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=496cc4f66c';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=496cc4f66c';
-import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=496cc4f66c';
-import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=496cc4f66c';
+import { installHud } from './hud.js?v=020be84b0b';
+import { installStreetlife } from './streetlife.js?v=020be84b0b';
+import { S } from './state.js?v=020be84b0b';
+import * as AUDIO from './audio.js?v=020be84b0b';
+import * as MISSIONS from './missions.js?v=020be84b0b';
+import { VEHICLES, carGroup, carBodyMat, initCarShadow, shadowCar, buildVehicle, setVehicle, physicsStep, collide, bindWorld, inWater, stepCar, bindStep, obstacles } from './vehicle.js?v=020be84b0b';
+import { stepCamera, addTrauma, camPos, bindCamera } from './camera.js?v=020be84b0b';
+import { box, updatePropLod, bindWorldState, dropTile, loadTile, updateStreaming, tileErrors, buildTile, inLandmarkZone, landmarkClearZones } from './world.js?v=020be84b0b';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, trapGeo, partsGeo, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE, P_BOX, P_TRAP, P_CYL, _vm4, _vq, _ve, _vv, _vs, _vc } from './geometry.js?v=020be84b0b';
+import { makeWallTexture, makeNoiseTexture, makeShutterTexture, makeAwningTexture, softDot, makeSignAtlas, SHOP_NAMES, SIGN_COLORS, ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=020be84b0b';
+import { wheel, rickshawParts, sedanParts, pickupParts, cartParts, DARKP } from './vehicleparts.js?v=020be84b0b';
 
 
 const $ = (s) => document.querySelector(s);
@@ -53,7 +53,7 @@ function sunDirFrom(elevDeg, azDeg) {
 // above the pack's 0.05 (architectural) so the street stays playable on a phone.
 const KI = 1.6;
 const TODS = {
-  day:    { name: 'نهار', h: 13.0, key: 0xfff3e2, keyI: 1.7, fill: 0xd8d4c8, ratio: 0.50, zenith: 0x3d6ea8, horizon: 0xcbd3d4, fog: 0xe3d6c0, fogNear: 250, fogFar: 1400, elev: 58, az: 235, ortho: 110, orthoY: 110, ground: 0xc9b394, lamp: false },
+  day:    { name: 'نهار', h: 13.0, key: 0xfff3e2, keyI: 2.1, fill: 0xd8d4c8, ratio: 0.30, zenith: 0x3d6ea8, horizon: 0xcbd3d4, fog: 0xe3d6c0, fogNear: 250, fogFar: 1400, elev: 38, az: 250, ortho: 110, orthoY: 110, ground: 0xc9b394, lamp: false },
   sunset: { name: 'غروب', h: 17.8, key: 0xff9a3c, keyI: 1.3, fill: 0xd0a184, ratio: 1.0, zenith: 0x2f4c7a, horizon: 0xe8b98a, fog: 0xe8b98a, fogNear: 220, fogFar: 1100, elev: 24, az: 268, ortho: 160, orthoY: 80, ground: 0xc9b394, lamp: false },
   night:  { name: 'ليل', h: 20.5, key: 0x9fb4d6, keyI: 0.75, fill: 0x4a5f88, ratio: 1.3, zenith: 0x0b1220, horizon: 0x1b2637, fog: 0x1a2434, fogNear: 120, fogFar: 600, elev: 50, az: 140, ortho: 110, orthoY: 110, ground: 0x8a8070, lamp: true },
 };
