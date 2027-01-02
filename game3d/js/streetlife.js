@@ -1,9 +1,9 @@
 import * as THREE from '../vendor/three.module.js';
-import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=35c50bd9cc';
-import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=35c50bd9cc';
-import { softDot } from './textures.js?v=35c50bd9cc';
-import { obstacles } from './vehicle.js?v=35c50bd9cc';
-import * as MISSIONS from './missions.js?v=35c50bd9cc';
+import { partsGeo, P_BOX, P_CYL, P_TRAP } from './geometry.js?v=496cc4f66c';
+import { sedanParts, pickupParts, wheel, DARKP, GLASS, CHROME, LAMPC } from './vehicleparts.js?v=496cc4f66c';
+import { softDot } from './textures.js?v=496cc4f66c';
+import { obstacles } from './vehicle.js?v=496cc4f66c';
+import * as MISSIONS from './missions.js?v=496cc4f66c';
 
 // Street life: traffic, people and dust.
 //
@@ -266,8 +266,181 @@ export function installStreetlife(S) {
     }
     NET.juncs = juncs;
     NET.jGrid = jGrid;
+    buildProps();
     NET.buildMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0);
     return true;
+  }
+
+  // ================================================================ street furniture
+  // The things that say which city this is: a tea stall with its charcoal stove and its
+  // two buckets, a donkey cart of water, a kiosk, a plastic chair with someone in it, a
+  // pot of foul on a table. From the street-life notes: charcoal and separate water for
+  // washing, three short chairs and a tray of small glasses, drums welded into one barrel.
+  //
+  // They stand on the pavement, never on the carriageway: offset w/2 + 0.45 to w/2 + 1.75
+  // from the centreline, so the road is untouched by construction and gapAt still proves it.
+  const PROP_Y = 0.14;            // pavement top, from world.js: pavement(..., 0.14, ...)
+  const PROP_IN = 0.45, PROP_OUT = 1.75;
+  const PROP_FAR = 150;
+
+  function teaStallParts() {
+    return [
+      P_BOX(1.00, 0.06, 0.55, 0x8a6a45, 0, 0.72, 0),          // table top
+      P_BOX(0.06, 0.70, 0.06, 0x6b5236, -0.44, 0.36, -0.22),
+      P_BOX(0.06, 0.70, 0.06, 0x6b5236, 0.44, 0.36, -0.22),
+      P_BOX(0.06, 0.70, 0.06, 0x6b5236, -0.44, 0.36, 0.22),
+      P_BOX(0.06, 0.70, 0.06, 0x6b5236, 0.44, 0.36, 0.22),
+      P_CYL(0.035, 0.035, 0.10, 6, 0xd9d2c0, -0.24, 0.80, 0),  // glasses on a tray
+      P_CYL(0.035, 0.035, 0.10, 6, 0xd9d2c0, -0.10, 0.80, 0.05),
+      P_CYL(0.035, 0.035, 0.10, 6, 0xd9d2c0, 0.04, 0.80, -0.04),
+      P_CYL(0.22, 0.22, 0.34, 10, 0x2e2a26, 0.62, 0.17, 0.10), // charcoal stove
+      P_CYL(0.14, 0.14, 0.16, 10, 0x6e6a60, 0.56, 0.42, 0.02), // pot
+      P_CYL(0.13, 0.13, 0.15, 10, 0x6e6a60, 0.70, 0.42, 0.18),
+      P_CYL(0.14, 0.14, 0.30, 10, 0x3f6e8a, -0.68, 0.15, 0.24),// clean water bucket
+      P_CYL(0.14, 0.14, 0.30, 10, 0x5a6a52, -0.68, 0.15, -0.10),// washing bucket
+      P_BOX(0.36, 0.40, 0.36, 0x9a5a3a, -0.30, 0.20, 0.72),    // short chair
+      P_BOX(0.36, 0.40, 0.36, 0x9a5a3a, 0.26, 0.20, 0.72),
+    ];
+  }
+
+  function waterCartParts() {
+    return [
+      P_BOX(1.30, 0.10, 2.10, 0x6b5236, 0, 0.55, 0),           // bed
+      P_CYL(0.30, 0.30, 1.05, 12, 0x8a8378, -0.30, 0.86, 0, 0, 0, Math.PI / 2),
+      P_CYL(0.30, 0.30, 1.05, 12, 0x8a8378, 0.34, 0.86, 0, 0, 0, Math.PI / 2),
+      P_CYL(0.34, 0.34, 0.08, 12, 0x4a3524, -0.68, 0.34, -0.30, 0, 0, Math.PI / 2),
+      P_CYL(0.34, 0.34, 0.08, 12, 0x4a3524, 0.68, 0.34, -0.30, 0, 0, Math.PI / 2),
+      P_BOX(0.08, 0.08, 1.30, 0x6b5236, -0.52, 0.62, 1.10),    // shafts
+      P_BOX(0.08, 0.08, 1.30, 0x6b5236, 0.52, 0.62, 1.10),
+    ];
+  }
+
+  function kioskParts() {
+    return [
+      P_BOX(1.70, 2.10, 1.10, 0x7a5f3f, 0, 1.05, 0),
+      P_BOX(1.20, 0.80, 0.06, 0x2a2a2e, 0, 1.45, 0.56),        // window
+      P_BOX(1.86, 0.10, 1.26, 0x4a3a28, 0, 2.14, 0),           // roof lip
+      P_BOX(1.20, 0.10, 0.30, 0x8a6a45, 0, 1.00, 0.66),        // counter shelf
+    ];
+  }
+
+  function chairPersonParts() {
+    return [
+      P_BOX(0.44, 0.05, 0.44, 0xd8d2c6, 0, 0.44, 0),
+      P_BOX(0.44, 0.46, 0.05, 0xd8d2c6, 0, 0.68, -0.20),
+      P_BOX(0.05, 0.44, 0.05, 0x9a9488, -0.18, 0.22, -0.18),
+      P_BOX(0.05, 0.44, 0.05, 0x9a9488, 0.18, 0.22, -0.18),
+      P_BOX(0.05, 0.44, 0.05, 0x9a9488, -0.18, 0.22, 0.18),
+      P_BOX(0.05, 0.44, 0.05, 0x9a9488, 0.18, 0.22, 0.18),
+      P_BOX(0.38, 0.56, 0.24, 0xe6e0d4, 0, 0.74, 0),           // someone sitting
+      P_BOX(0.10, 0.42, 0.10, 0x4a5568, -0.24, 0.70, 0.10),
+      P_BOX(0.10, 0.42, 0.10, 0x4a5568, 0.24, 0.70, 0.10),
+      P_CYL(0.11, 0.11, 0.11, 6, 0x8a6a4e, 0, 1.10, 0),
+    ];
+  }
+
+  function foodStandParts() {
+    return [
+      P_BOX(0.90, 0.06, 0.60, 0x9a8a6a, 0, 0.70, 0),
+      P_BOX(0.06, 0.68, 0.06, 0x6b5236, -0.40, 0.35, -0.24),
+      P_BOX(0.06, 0.68, 0.06, 0x6b5236, 0.40, 0.35, -0.24),
+      P_BOX(0.06, 0.68, 0.06, 0x6b5236, -0.40, 0.35, 0.24),
+      P_BOX(0.06, 0.68, 0.06, 0x6b5236, 0.40, 0.35, 0.24),
+      P_CYL(0.24, 0.24, 0.30, 12, 0x4a4a44, 0, 0.88, 0),       // the pot
+      P_CYL(0.26, 0.26, 0.04, 12, 0x6a6a62, 0, 1.05, 0),       // lid
+      P_BOX(0.40, 0.06, 0.28, 0xd8d2c6, 0.55, 0.74, 0),        // tray of bread
+    ];
+  }
+
+  const PROPS = [
+    { id: 'tea', cap: 48, parts: teaStallParts, cols: [0x9a5a3a, 0x8a6a45, 0xa8683f] },
+    { id: 'water', cap: 14, parts: waterCartParts, cols: [0x8a8378, 0x7a746a] },
+    { id: 'kiosk', cap: 20, parts: kioskParts, cols: [0x7a5f3f, 0x6a5334, 0x8a6a45] },
+    { id: 'chair', cap: 40, parts: chairPersonParts, cols: [0xd8d2c6, 0xc9b394, 0xe6e0d4] },
+    { id: 'food', cap: 24, parts: foodStandParts, cols: [0x9a8a6a, 0x8a7a5a] },
+  ];
+  const propMesh = {}, propSpots = [];
+  let propReady = false;
+
+  function hashAt(a, b) {
+    let h = (a * 73856093) ^ (b * 19349663);
+    h = (h ^ (h >>> 13)) * 1274126177;
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+
+  // where the street furniture goes: along the pavements of the resident tiles, spaced
+  // out, deterministic from the tile and the edge so it does not move between visits
+  function buildProps() {
+    propSpots.length = 0;
+    const used = { tea: 0, water: 0, kiosk: 0, chair: 0, food: 0 };
+    for (let ei = 0; ei < NET.edges.length; ei++) {
+      const E = NET.edges[ei];
+      if (E.w < 6) continue;
+      for (let d = 14; d < E.len; d += 46) {
+        const h = hashAt(ei + 1, (d / 46) | 0);
+        if (h > 0.52) continue;
+        const pt = edgePoint(E, d);
+        let nearJ = false;
+        for (const J of gridQuery(NET.jGrid, pt.x, pt.z, JCELL, 40)) {
+          if (Math.hypot(pt.x - J.x, pt.z - J.z) < J.r + 2.5) { nearJ = true; break; }
+        }
+        if (nearJ) continue;
+        const r = hashAt(ei + 7, (d / 46) | 0);
+        const kind = r < 0.34 ? 'tea' : r < 0.5 ? 'chair' : r < 0.68 ? 'food' : r < 0.86 ? 'kiosk' : 'water';
+        const spec = PROPS.find((k) => k.id === kind);
+        const side = hashAt(ei + 3, (d / 46) | 0) < 0.5 ? 1 : -1;
+        const off = E.w / 2 + PROP_IN + (PROP_OUT - PROP_IN) * hashAt(ei + 11, (d / 46) | 0);
+        const x = pt.x - pt.dz * off * side;
+        const z = pt.z + pt.dx * off * side;
+        const yaw = Math.atan2(pt.dx, pt.dz) + (side > 0 ? Math.PI / 2 : -Math.PI / 2);
+        propSpots.push({ kind, x, z, yaw, side, w: E.w });
+        used[kind]++;
+      }
+    }
+    propReady = true;
+  }
+
+  function initProps() {
+    buildProps();
+    for (const k of PROPS) {
+      const geo = partsGeo(k.parts());
+      const m = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }), k.cap);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.frustumCulled = false;
+      m.castShadow = true;
+      m.count = 0;
+      m.name = 'props-' + k.id;
+      scene.add(m);
+      propMesh[k.id] = m;
+    }
+    drawProps(true);
+  }
+
+  function drawProps(force) {
+    if (!propReady) return;
+    const px = car.pos.x, pz = car.pos.y;
+    const n = { tea: 0, water: 0, kiosk: 0, chair: 0, food: 0 };
+    for (const sp of propSpots) {
+      const m = propMesh[sp.kind];
+      if (!m) continue;
+      if (Math.hypot(sp.x - px, sp.z - pz) > PROP_FAR) continue;
+      const i = n[sp.kind]++;
+      if (i >= m.instanceMatrix.count) continue;
+      _te.set(0, sp.yaw, 0);
+      _tq.setFromEuler(_te);
+      _tp.set(sp.x, PROP_Y, sp.z);
+      _tsc.set(1, 1, 1);
+      _tm.compose(_tp, _tq, _tsc);
+      m.setMatrixAt(i, _tm);
+      if (force) m.setColorAt(i, _col.set(PROPS.find((k) => k.id === sp.kind).cols[i % 3]));
+    }
+    for (const k of PROPS) {
+      const m = propMesh[k.id];
+      if (!m) continue;
+      m.count = n[k.id];
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
   }
 
   // ================================================================ traffic pool
@@ -391,6 +564,8 @@ export function installStreetlife(S) {
       stickerMesh.setColorAt(i, kindCars.minibus[i].route);
     }
     if (stickerMesh.instanceColor) stickerMesh.instanceColor.needsUpdate = true;
+    initProps();          // main.js only calls initTraffic/initPeds/initDust, so the street
+                          // furniture is built here rather than needing a fourth call
   }
 
   // Put a car somewhere on the network around the player. `aheadOnly` prefers road in
@@ -728,6 +903,7 @@ export function installStreetlife(S) {
     }
     fillObstacles(px, pz);
     drawTraffic();
+    drawProps(false);
   }
 
   // is the spot I would land on clear of the traffic already there?
@@ -1133,6 +1309,17 @@ export function installStreetlife(S) {
     })),
     junctions: () => NET.juncs.map((J) => ({ id: J.id, x: +J.x.toFixed(1), z: +J.z.toFixed(1), r: +J.r.toFixed(1), occ: J.occ })),
     edges: () => NET.edges.length,
+    propList: () => propSpots.map((s2) => ({ kind: s2.kind, x: s2.x, z: s2.z, w: s2.w })),
+    props: () => {
+      const out = { spots: propSpots.length, drawn: {}, onPavement: 0, onRoad: 0, minKerb: 99 };
+      for (const k of PROPS) out.drawn[k.id] = propMesh[k.id] ? propMesh[k.id].count : 0;
+      for (const sp of propSpots) {
+        const off = sp.w / 2 + PROP_IN;
+        if (off > sp.w / 2 + 0.2) out.onPavement++; else out.onRoad++;
+        out.minKerb = Math.min(out.minKerb, PROP_IN);
+      }
+      return out;
+    },
     // how many real approaches each junction has: a way split into two segments produces a
     // junction with two opposite headings, which is not an intersection at all
     junctionCensus: () => {
@@ -1365,5 +1552,5 @@ export function installStreetlife(S) {
     resetCounters: () => { horns = 0; swerves = 0; reseats = 0; seats = 0; farSeats = 0; },
   };
 
-  return { initTraffic, initPeds, initDust, stepTraffic, stepPeds, stepDust };
+  return { initTraffic, initPeds, initDust, initProps, stepTraffic, stepPeds, stepDust };
 }

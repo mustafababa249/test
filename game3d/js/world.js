@@ -1,8 +1,8 @@
 import * as THREE from '../vendor/three.module.js';
-import { S } from './state.js?v=35c50bd9cc';
-import { carBodyMat } from './vehicle.js?v=35c50bd9cc';
-import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE } from './geometry.js?v=35c50bd9cc';
-import { ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=35c50bd9cc';
+import { S } from './state.js?v=496cc4f66c';
+import { carBodyMat } from './vehicle.js?v=496cc4f66c';
+import { vquad, hquad, slantQuad, boxFaces, pavement, dashedCenter, roadPatches, ribbon, prism, hash2, ASPHALT, PAVED, LINED, KERB, LINE, C_DARK, C_WHITE, C_SHUT, C_STEP, C_SIGNLIP, KERB_FACE, PALETTE } from './geometry.js?v=496cc4f66c';
+import { ATLAS_NX, ATLAS_NY, ATLAS_CELLS } from './textures.js?v=496cc4f66c';
 
 // ---------------------------------------------------------------- world
 // The city: W.tiles, props and the small builders they share. main.js binds the tile
@@ -127,6 +127,22 @@ export function updateStreaming(cx, cz) {
   }
 }
 
+export // A pavement strip drawn to the very end of a road segment runs straight across the
+// carriageway of the street it meets, which is what made the road look like tan slabs
+// with asphalt patches. The strip stops short of each junction instead.
+function trimEnds(pts, cut) {
+  if (pts.length < 2) return pts;
+  const out = pts.map((q) => [q[0], q[1]]);
+  for (let pass = 0; pass < 2; pass++) {
+    const a = pass === 0 ? out[0] : out[out.length - 1];
+    const b = pass === 0 ? out[1] : out[out.length - 2];
+    const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
+    if (L < cut) { continue; }
+    a[0] += dx / L * cut; a[1] += dz / L * cut;
+  }
+  return out;
+}
+
 export function buildTile(tx, tz, data) {
   const { CLASSES, TILE, WIDTHS, LAT0, LON0, MX, MZ, SHOPS, AWN_DATA, DEFAULT_AWNING, DEFAULT_BAND, LM_CLEAR,
           acMat, awningMat, bldMat, poleMat, roadMat, shutterMat, signMat, waterMat, wireMat, ground, sun, tiles,
@@ -144,7 +160,7 @@ export function buildTile(tx, tz, data) {
     const pts = [];
     for (let i = 0; i < flat.length; i += 2) pts.push([ox + flat[i], oz + flat[i + 1]]);
     all.push({ p: pts, c: cls });
-    if (PAVED.has(cls)) pavement(rp, rc, pts, w / 2, 2.1, 0.14, KERB, KERB_FACE);
+    if (PAVED.has(cls)) pavement(rp, rc, trimEnds(pts, w / 2 + 2.4), w / 2, 2.1, 0.14, KERB, KERB_FACE);
     ribbon(rp, rc, pts, w, ASPHALT[cls] || ASPHALT.other, 0.06);
     if (LINED.has(cls)) { dashedCenter(rp, rc, pts, 0.16, LINE, 0.075); roadPatches(rp, rc, pts, w / 2, Math.round(pts[0][0] + pts[0][1])); }
     if (r[1]) named.push({ n: r[1], p: pts });
